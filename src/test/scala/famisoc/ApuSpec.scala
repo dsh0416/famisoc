@@ -29,8 +29,20 @@ class ApuSpec extends AnyFlatSpec with Matchers {
     AudioTables.pulse.head shouldBe 0
     AudioTables.tnd.head shouldBe 0
     AudioTables.pulse.max + AudioTables.tnd.max should be <= 32767
-    val triangleGainAtZero = AudioTables.tnd(15 << 11) - AudioTables.tnd(0)
-    val triangleGainAtMax = AudioTables.tnd((15 << 11) | 127) - AudioTables.tnd(127)
+    val triangleGainAtZero = AudioTables.tnd(AudioTables.tndIndex(15, 0, 0)) - AudioTables.tnd(0)
+    val triangleGainAtMax = AudioTables.tnd(AudioTables.tndIndex(15, 0, 127)) -
+      AudioTables.tnd(AudioTables.tndIndex(0, 0, 127))
     triangleGainAtMax should be < triangleGainAtZero
+    val errors = for {
+      triangle <- 0 to 15
+      noise <- 0 to 15
+      dmc <- 0 to 127
+    } yield {
+      val conductance = triangle / 8227.0 + noise / 12241.0 + dmc / 22638.0
+      val exact = if (conductance == 0) 0 else
+        math.round(AudioTables.scale * 159.79 / (1.0 / conductance + 100)).toInt
+      math.abs(exact - AudioTables.tnd(AudioTables.tndIndex(triangle, noise, dmc)))
+    }
+    errors.max should be <= 137
   }
 }

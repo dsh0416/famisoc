@@ -15,6 +15,12 @@ build/
 *.vcd
 *.fst
 
+# Quartus generated databases and programming outputs
+fpga/**/db/
+fpga/**/incremental_db/
+fpga/**/output_files/
+fpga/**/*.qws
+
 # Local environment and OS files
 mise.local.toml
 mise.local.lock

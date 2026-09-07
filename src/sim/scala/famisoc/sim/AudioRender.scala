@@ -2,6 +2,7 @@ package famisoc.sim
 
 import chisel3._
 import chisel3.simulator.{ChiselSim, PeekPokeAPI}
+import famisoc.apu.AudioTables
 import java.nio.{ByteBuffer, ByteOrder}
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, Paths}
@@ -31,9 +32,8 @@ class CaptureReader(dut: Module, port: CapturePort, checkMixer: Boolean,
         assert(timestamp == AudioClock.deadline(samples.size.toLong + 1), s"PCM deadline at $timestamp")
         if (checkMixer) {
           val v = levels(bits >> 32); val p = v(0) + v(1)
-          val g = v(2) / 8227.0 + v(3) / 12241.0 + v(4) / 22638.0
           val expected = (if (p == 0) 0L else math.round(32767 * 95.88 / (8128.0 / p + 100))) +
-            (if (g == 0) 0L else math.round(32767 * 159.79 / (1.0 / g + 100)))
+            AudioTables.tnd(AudioTables.tndIndex(v(2), v(3), v(4)))
           assert(((bits >> 16) & 65535).toLong == expected, s"nonlinear mixer at $timestamp")
         }
         samples += (bits & 65535).toShort
