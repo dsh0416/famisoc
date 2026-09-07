@@ -42,7 +42,7 @@ run = "sbt \"Sim/test\""
 
 [tasks."sim:bus"]
 description = "Verify CPU address decoding, RAM, open bus and SoC/APU integration"
-run = "sbt \"Sim/testOnly famisoc.sim.CpuBusSpec famisoc.sim.SoCBusSpec\""
+run = "sbt \"Sim/testOnly famisoc.sim.CpuRamSpec famisoc.sim.CpuBusSpec famisoc.sim.SoCBusSpec\""
 
 [tasks.audio]
 description = "Render the APU demo using Scala/ChiselSim"

@@ -26,20 +26,27 @@ class SoCBusSpec extends AnyFlatSpec with ChiselSim {
       dut.capture.pcmAddress.poke(0); dut.capture.dacAddress.poke(0)
       dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
       var reader = new CaptureReader(dut, dut.capture, true)
-      def edge(): Long = (reader.master / 12 + 1) * 12
+      def edge(): Long = ((reader.master + 6) / 12 + 1) * 12
       def write(address: Int, data: Int): Unit = {
         val at = edge()
         io.cpu.address.poke(address); io.cpu.writeData.poke(data); io.cpu.write.poke(true); io.cpu.valid.poke(true)
+        reader.runTo(at - 7); io.cpu.prepare.expect(true); io.cpu.accept.expect(false)
+        reader.runTo(at - 6)
+        // The bus owns a snapshot now; the master may release/change its pins.
+        io.cpu.valid.poke(false); io.cpu.address.poke(0x4011); io.cpu.writeData.poke(0)
         reader.runTo(at - 1); io.cpu.accept.expect(true)
         reader.runTo(at); io.cpu.valid.poke(false)
       }
       def read(address: Int, expected: Int): Unit = {
         val at = edge()
         io.cpu.address.poke(address); io.cpu.write.poke(false); io.cpu.valid.poke(true)
-        reader.runTo(at - 1); io.cpu.readData.expect(expected)
+        reader.runTo(at - 7); io.cpu.prepare.expect(true)
+        reader.runTo(at - 6); io.cpu.valid.poke(false); io.cpu.address.poke(0x4011)
+        reader.runTo(at - 1); io.cpu.accept.expect(true); io.cpu.readData.expect(expected)
         reader.runTo(at); io.cpu.valid.poke(false)
       }
-      // An off-edge request must not reach the APU or alter open bus.
+      // A request arriving after prepare must not complete in this CPU cycle.
+      reader.runTo(6)
       io.cpu.valid.poke(true); io.cpu.write.poke(true); io.cpu.address.poke(0x4011); io.cpu.writeData.poke(127)
       reader.runTo(10); io.cpu.accept.expect(false); io.debug.dmc.expect(0); io.openBus.expect(0)
       io.cpu.valid.poke(false); reader.runTo(12); io.debug.dmc.expect(0)
@@ -49,7 +56,8 @@ class SoCBusSpec extends AnyFlatSpec with ChiselSim {
       reader.runTo(reader.master + 60); io.debug.triangleLinear.expect(127)
       write(0x4018, 0xa0); read(0x4015, 0x24); io.openBus.expect(0xa0)
       read(0x4017, 0xa0) // absent controller, not APU status
-      write(0x10, 0x67); read(0x1810, 0x67)
+      write(0x10, 0x67); write(0x11, 0x95)
+      read(0x1810, 0x67); read(0x811, 0x95); read(0x1010, 0x67)
       val phase = io.debug.trianglePhase.peek().litValue
       io.cpu.valid.poke(false); reader.runTo(reader.master + 48)
       io.debug.trianglePhase.expect((phase + 1) & 31)

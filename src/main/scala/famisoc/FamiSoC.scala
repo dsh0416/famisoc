@@ -31,6 +31,7 @@ class FamiSoC extends Module {
   io.ppuEnable := timing.io.ppuEnable
   io.apuEnable := timing.io.apuEnable
   bus.io.cpuEnable := timing.io.cpuEnable
+  bus.io.cpuPrepare := timing.io.cpuPrepare
   bus.io.cpu <> io.cpu
   bus.io.ppu <> io.ppu
   bus.io.controllers <> io.controllers

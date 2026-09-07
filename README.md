@@ -6,8 +6,9 @@
 目前已实现独立 NTSC APU：Pulse 1/2、Triangle、Noise、frame counter、状态/IRQ，
 以及 `$4011` DAC 电平。Chisel 内完成非线性混音、抗混叠重采样和 48 kHz / 16-bit 单声道 PCM 输出。
 可用带周期时间戳的寄存器访问驱动，无需 CPU 指令执行。
-`FamiSoC` 已集成 CPU 地址总线、2 KiB RAM/镜像和完整 APU 音频链路；
+`FamiSoC` 已集成 CPU 地址总线、2 KiB 同步 RAM/镜像和完整 APU 音频链路；
 CPU 请求由外部驱动，PPU、手柄和卡带提供预留端口。详见 [总线接口](docs/bus.md)。
+总线在每个 CPU 周期中段锁存请求，为 Block RAM 同步读取留出时间，周期末完成访问。
 **CPU 指令执行、PPU、DMC 播放/DMA、手柄和卡带尚未实现，不能运行游戏。**
 
 ## 工具链

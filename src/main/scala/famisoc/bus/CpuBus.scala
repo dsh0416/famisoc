@@ -3,8 +3,8 @@ package famisoc.bus
 import chisel3._
 import famisoc.apu.ApuBus
 
-/** Target-facing CPU request. accept is an edge enable, not a registered reply.
-  * A valid request is consumed on every cpuEnable edge; write=false means read.
+/** Request fields are captured on prepare; the snapshot completes on accept.
+  * Both outputs are edge enables. write=false means read, when valid is true.
   */
 class CpuPort extends Bundle {
   val valid = Input(Bool())
@@ -12,6 +12,7 @@ class CpuPort extends Bundle {
   val address = Input(UInt(16.W))
   val writeData = Input(UInt(8.W))
   val readData = Output(UInt(8.W))
+  val prepare = Output(Bool())
   val accept = Output(Bool())
 }
 
@@ -31,6 +32,7 @@ class DevicePort extends Bundle {
 class CpuBus extends Module {
   val io = IO(new Bundle {
     val cpuEnable = Input(Bool())
+    val cpuPrepare = Input(Bool())
     val cpu = new CpuPort
     val apu = Flipped(new ApuBus)
     val ppu = new DevicePort
@@ -40,10 +42,21 @@ class CpuBus extends Module {
     val oamDmaPage = Output(UInt(8.W))
     val openBus = Output(UInt(8.W))
   })
-  val accepted = io.cpu.valid && io.cpuEnable && !reset.asBool
-  val read = accepted && !io.cpu.write
-  val write = accepted && io.cpu.write
-  val address = io.cpu.address
+  val preparing = io.cpuPrepare && !reset.asBool
+  val pending = RegInit(false.B)
+  val address = RegInit(0.U(16.W))
+  val writeData = RegInit(0.U(8.W))
+  val isWrite = RegInit(false.B)
+  when(preparing) {
+    pending := io.cpu.valid
+    address := io.cpu.address
+    writeData := io.cpu.writeData
+    isWrite := io.cpu.write
+  }
+  when(io.cpuEnable) { pending := false.B }
+  val accepted = pending && io.cpuEnable && !reset.asBool
+  val read = accepted && !isWrite
+  val write = accepted && isWrite
   val ramSelected = address < "h2000".U
   val ppuSelected = address >= "h2000".U && address < "h4000".U
   val statusSelected = address === "h4015".U
@@ -53,13 +66,14 @@ class CpuBus extends Module {
     statusSelected || address === "h4017".U
 
   io.cpu.accept := accepted
+  io.cpu.prepare := preparing
   io.apu.address := address
-  io.apu.writeData := io.cpu.writeData
+  io.apu.writeData := writeData
   io.apu.read := read && statusSelected
   io.apu.write := write && apuWriteSelected
   for (port <- Seq(io.ppu, io.controllers, io.cartridge)) {
     port.address := address
-    port.writeData := io.cpu.writeData
+    port.writeData := writeData
   }
   io.ppu.address := "h2000".U | address(2, 0)
   io.ppu.read := read && ppuSelected
@@ -69,16 +83,18 @@ class CpuBus extends Module {
   io.cartridge.read := read && cartridgeSelected
   io.cartridge.write := write && cartridgeSelected
   io.oamDmaWrite := write && address === "h4014".U
-  io.oamDmaPage := io.cpu.writeData
+  io.oamDmaPage := writeData
 
-  // Asynchronous read, synchronous write. No reset/clear: initialize RAM by
-  // bus writes, and preserve contents across reset. BRAM mapping is deferred.
-  val ram = Mem(2048, UInt(8.W))
-  when(write && ramSelected) { ram.write(address(10, 0), io.cpu.writeData) }
+  val ram = Module(new CpuRam)
+  ram.io.readEnable := preparing && io.cpu.valid && !io.cpu.write && io.cpu.address < "h2000".U
+  ram.io.readAddress := io.cpu.address(10, 0)
+  ram.io.writeEnable := write && ramSelected
+  ram.io.writeAddress := address(10, 0)
+  ram.io.writeData := writeData
   val data = WireDefault(0.U(8.W))
   val mask = WireDefault(0.U(8.W))
   when(read) {
-    when(ramSelected) { data := ram(address(10, 0)); mask := "hff".U }
+    when(ramSelected) { data := ram.io.readData; mask := "hff".U }
       .elsewhen(ppuSelected) { data := io.ppu.readData; mask := io.ppu.readMask }
       .elsewhen(statusSelected) { data := io.apu.readData; mask := io.apu.readMask }
       .elsewhen(controllerSelected) { data := io.controllers.readData; mask := io.controllers.readMask }
@@ -88,7 +104,7 @@ class CpuBus extends Module {
   val merged = (data & mask) | (held & ~mask)
   io.cpu.readData := merged
   io.openBus := held
-  when(write) { held := io.cpu.writeData }
+  when(write) { held := writeData }
     .elsewhen(read && !statusSelected) { held := merged }
   // $4015 is internal to the 2A03 and does not refresh the external bus latch.
 }
