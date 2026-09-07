@@ -95,13 +95,26 @@ TND 使用完整 `16*16*128` 查表，因此保留 `$4011` 对 Triangle/Noise �
 1. CPU 频率取样，三级 CIC /8，DC 增益归一化，抑制降采样镜像。
 2. 128-tap Blackman 窗 sinc FIR，18 kHz 截止，64 分数相位间隔，18 位小数系数。
 3. 主时钟相位累加器每次加 88、模 39375，产生精确平均 48 kHz 的采样期限。
-4. 在期限处快照历史，用一个乘加单元处理 128 taps。`pcmValid` 在对应期限后第 129 个主时钟出现，
+4. 在期限后锁定历史窗口的指针，用一个乘加单元处理 128 taps。`pcmValid` 在对应期限后第 129 个主时钟出现，
    间隔为 447 或 448 个主时钟；滤波群延迟另外约 0.29 ms。
 5. 90 Hz 一阶 DC blocker（内部保留 8 位小数）、饱和到 signed 16-bit PCM。
 
 这是可综合的固定点音频后级，没有在仿真程序中生成波形或重采样。
 滤波器是当前数字输出的设计选择，不是对某版 Famicom 模拟滤波器的逐元件复刻。
 系数截断、CIC 通带衰减与分数相位量化均是已知近似。
+
+FIR 系数存入 `8320 × 20 bit` 同步只读存储器；历史样本存入 `256 × 16 bit`
+同步循环 RAM，不再移动 128 个样本或复制整组 snapshot。每次仅使用最近 128 个样本，
+额外槽位防止 MAC 读取期间的新 CIC 写入覆盖旧窗口，并允许使用自然回绕的 8-bit 地址。
+历史覆盖约 0.572 ms；256 槽的物理容量不增加滤波延迟，也不是声卡播放缓冲。
+同步读提前一个主时钟发起，仍保持原来的 129 周期输出时刻。
+复位只清空有效样本计数和控制状态，未填充的历史按零参与运算，RAM 本身不清零。
+
+Scala 在展开时生成 `generated/rom/pcm-fir.hex`（20-bit 二进制补码），RTL 通过
+`$readmemh` 初始化系数 ROM。当前引用展开机器上的绝对路径，以支持仿真器的独立工作目录；
+移动仓库或切换 Windows/WSL 后，需要重新展开 RTL，综合时也必须保留该 hex 文件。
+生成的 `filelist.f` 已加入 `+define+ENABLE_INITIAL_MEM_`，使 ROM 初始化在禁用随机初始化时
+仍然生效；若手动导入 `.sv` 而不使用文件清单，必须在工具中定义 `ENABLE_INITIAL_MEM_`。
 尚未在指定 FPGA 上验证 LUT/寄存器到 BRAM 的映射、资源占用和时序收敛。
 
 `pcmValid` 仅持续一个主时钟，没有 ready/backpressure。接收方必须接收每个样本；
@@ -115,6 +128,8 @@ mise run sim:apu
 ```
 
 第二步需要 Verilator、C++ 编译器和 make；测试程序与文件处理全部使用 Scala。
+音频仿真通过 `AudioSimulation.settings` 保留 ROM 的显式初始化：当前 firtool 会在
+`$readmemh` 之后随机化内存，因此这些测试关闭内存随机化，仍保留寄存器随机化。
 Windows 使用 WSL，在 WSL 内安装 mise 工具链后运行同一任务。
 只运行快速 APU 状态机测试：`sbt "Sim/testOnly famisoc.sim.ApuCoreSpec"`。
 `Sim` 是独立 sbt 配置，源码位于 `src/sim/scala`；普通 `sbt test` 不启动原生仿真器。
@@ -122,7 +137,8 @@ Windows 使用 WSL，在 WSL 内安装 mise 工具链后运行同一任务。
 Scala 检查展开、混音量化和所有 FIR 相位的 DC 增益及阻带。
 ChiselSim 驱动 Verilator 对生成的 RTL 验证帧时间线、3/4 周期写延迟、IRQ、长度装载竞争、
 Pulse duty/周期/sweep、包络、Triangle 32 步/保持/超声波、Noise 两种模式全部 16 个周期及 open bus。
-独立 PCM 测试检查每个样本的绝对主时钟位置、DC 衰减、1 kHz 通带及 30 kHz 混叠抑制。
+独立 PCM 测试检查每个样本的绝对主时钟位置、DC 衰减、1 kHz 通带及 30 kHz 混叠抑制，
+并在循环 RAM 多次回绕、MAC 正在运算时复位，验证输出与冷启动逐样本一致。
 
 默认试听 `generated/audio/apu-demo.wav` 为 1 秒，依次包含 Pulse 1、Pulse 2、Triangle、Noise、
 四声道混音，再改变 `$4011` 电平。`apu-demo-dac.csv` 记录 DAC 变化后的 CPU/master 时间戳，

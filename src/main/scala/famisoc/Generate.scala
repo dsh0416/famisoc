@@ -1,6 +1,8 @@
 package famisoc
 
 import circt.stage.ChiselStage
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, Paths}
 
 object Generate extends App {
   ChiselStage.emitSystemVerilogFile(
@@ -23,4 +25,11 @@ object Generate extends App {
     args = Array("--target-dir", "generated/pcm"),
     firtoolOpts = Array("-disable-all-randomization", "-strip-debug-info")
   )
+  // Disabling randomization also removes firtool's default memory-init macro.
+  // Explicit ROM initialization must remain enabled, including for FPGA synthesis.
+  for (directory <- Seq("generated", "generated/apu", "generated/pcm")) {
+    val filelist = Paths.get(directory, "filelist.f")
+    val contents = "+define+ENABLE_INITIAL_MEM_\n" + Files.readString(filelist)
+    Files.writeString(filelist, contents, StandardCharsets.UTF_8)
+  }
 }

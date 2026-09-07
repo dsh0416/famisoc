@@ -160,6 +160,8 @@ object AudioRender extends ChiselSim {
     val events = if (args.isEmpty) BusEvents.demo else BusEvents.read(Paths.get(args(0)))
     val count = if (args.length > 1) args(1).toInt else 48000
     val stem = if (args.length > 2) args(2) else if (args.isEmpty) "generated/audio/apu-demo" else "generated/audio/trace"
-    simulate(new AudioHarness) { dut => AudioRendering.render(dut, events, count, Paths.get(stem)) }
+    simulate(new AudioHarness, settings = AudioSimulation.settings[AudioHarness]) { dut =>
+      AudioRendering.render(dut, events, count, Paths.get(stem))
+    }
   }
 }

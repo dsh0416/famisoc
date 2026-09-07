@@ -19,7 +19,7 @@ class SoCHarness extends FamiSoC {
 
 class SoCBusSpec extends AnyFlatSpec with ChiselSim {
   "FamiSoC bus and APU" should "sample one transaction per CPU edge while audio and IRQ keep running" in {
-    simulate(new SoCHarness) { dut =>
+    simulate(new SoCHarness, settings = AudioSimulation.settings[SoCHarness]) { dut =>
       val io = dut.io
       io.cpu.valid.poke(false); io.cpu.write.poke(false); io.cpu.address.poke(0); io.cpu.writeData.poke(0)
       for (port <- Seq(io.ppu, io.controllers, io.cartridge)) { port.readData.poke(0); port.readMask.poke(0) }

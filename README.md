@@ -76,6 +76,8 @@ Windows 可直接执行 `mise run check`；运行 RTL 仿真时，在同一仓�
 输出为 `generated/audio/apu-demo.wav`（1 秒）和
 `generated/audio/apu-demo-dac.csv`（DAC 跳变后的逐周期时间戳）。
 详细寄存器接口、Triangle 阶梯行为、PCM 滤波及 trace 回放格式见 [APU 文档](docs/apu.md)。
+PCM 使用同步系数 ROM 和循环历史 RAM。生成的 `filelist.f` 包含 ROM 初始化开关；
+综合时需同时保留 `generated/rom/pcm-fir.hex`，移动仓库或切换操作系统后重新生成 RTL。
 
 ## 目录
 

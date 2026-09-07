@@ -5,7 +5,8 @@ import org.scalatest.flatspec.AnyFlatSpec
 
 class PcmSpec extends AnyFlatSpec with ChiselSim {
   "PCM RTL" should "preserve exact deadlines, remove DC and reject out-of-band input" in {
-    simulate(new PcmHarness) { dut =>
+    simulate(new PcmHarness, settings = AudioSimulation.settings[PcmHarness]) { dut =>
+      val captures = scala.collection.mutable.ArrayBuffer.empty[Vector[Short]]
       def measure(frequency: Double): Double = {
         dut.stimulus.poke(0); dut.capture.pcmAddress.poke(0); dut.capture.dacAddress.poke(0)
         dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
@@ -27,6 +28,7 @@ class PcmSpec extends AnyFlatSpec with ChiselSim {
           cpu += batchSize
         }
         reader.drain(); assert(reader.samples.size == 3000)
+        captures += reader.samples.toVector
         val settled = reader.samples.drop(1500).map(_.toDouble)
         val mean = settled.sum / settled.size
         val rms = math.sqrt(settled.map(s => s * s).sum / settled.size)
@@ -39,6 +41,11 @@ class PcmSpec extends AnyFlatSpec with ChiselSim {
       val rejection = 20 * math.log10(math.max(stop, 0.0001) / pass)
       assert(pass >= 6800 && pass <= 7200, s"1 kHz RMS $pass")
       assert(rejection <= -45, s"30 kHz rejection $rejection dB")
+      // The next request occurs 317/318 clocks after the last captured sample.
+      // Reset during its MAC, with a full, wrapped RAM containing the 30 kHz tone.
+      dut.clock.step(330)
+      measure(0)
+      assert(captures.last == captures.head, "PCM reset leaked old RAM contents or an in-flight sample")
       info(s"Exact 48 kHz deadlines and 129-master-clock latency; 1 kHz RMS=$pass, 30 kHz rejection=$rejection dB")
     }
   }

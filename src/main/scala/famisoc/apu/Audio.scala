@@ -2,6 +2,9 @@ package famisoc.apu
 
 import chisel3._
 import chisel3.util._
+import chisel3.util.experimental.loadMemoryFromFileInline
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, Paths}
 
 object AudioTables {
   val scale = 32767.0
@@ -41,6 +44,15 @@ object AudioTables {
     quantized.toSeq
   }
   val highPassAlpha = math.round(math.exp(-2 * math.Pi * 90.0 / 48000) * (1 << 20)).toInt
+
+  // Materialized during elaboration; absolute paths also work in simulator workdirs.
+  def firFile: String = {
+    val path = Paths.get("generated", "rom", "pcm-fir.hex").toAbsolutePath.normalize()
+    Files.createDirectories(path.getParent)
+    val contents = fir.map(c => f"${c & 0xfffff}%05x").mkString("", "\n", "\n")
+    Files.write(path, contents.getBytes(StandardCharsets.US_ASCII))
+    path.toString.replace('\\', '/')
+  }
 }
 
 /** Published NES nonlinear DAC model, rounded to a positive Q15 full-scale value. */
@@ -79,7 +91,11 @@ class Pcm48k extends Module {
   val z2 = RegInit(0.U(32.W))
   val z3 = RegInit(0.U(32.W))
   val divide = RegInit(0.U(3.W))
-  val history = RegInit(VecInit(Seq.fill(AudioTables.taps)(0.U(16.W))))
+  // 128 extra slots keep the captured window intact during the 128-cycle MAC.
+  // Only two CIC writes can occur during that interval (one every 96 clocks).
+  val history = SyncReadMem(256, UInt(16.W))
+  val writePointer = RegInit(0.U(8.W))
+  val historyCount = RegInit(0.U(8.W))
   val decimate = io.cpuEnable && divide === 7.U
   when(io.cpuEnable) {
     val n1 = (i1 + io.level)(31, 0)
@@ -92,8 +108,9 @@ class Pcm48k extends Module {
       val d2 = (d1 - z2)(31, 0)
       val d3 = (d2 - z3)(31, 0)
       z1 := n3; z2 := d1; z3 := d2
-      history(0) := (d3 >> 9)(15, 0) // CIC DC gain = 8^3.
-      for (k <- 1 until AudioTables.taps) { history(k) := history(k - 1) }
+      history.write(writePointer, (d3 >> 9)(15, 0)) // CIC DC gain = 8^3.
+      writePointer := writePointer + 1.U
+      when(historyCount < AudioTables.taps.U) { historyCount := historyCount + 1.U }
     }
   }
 
@@ -112,7 +129,8 @@ class Pcm48k extends Module {
     // 96 master clocks/CIC sample, 64 fractional phases: 96*88/64=132.
     requestPhase := (nextAge * 88.U + 132.U - residue) / 132.U
   }
-  val snapshot = Reg(Vec(AudioTables.taps, UInt(16.W)))
+  val windowHead = Reg(UInt(8.W))
+  val windowCount = Reg(UInt(8.W))
   val filterPhase = RegInit(0.U(7.W))
   val tap = RegInit(0.U(7.W))
   val busy = RegInit(false.B)
@@ -125,14 +143,30 @@ class Pcm48k extends Module {
   when(pending) {
     assert(!busy, "PCM MAC missed a sample deadline")
     assert(requestPhase < AudioTables.phases.U, "PCM phase out of range")
-    snapshot := history
+    windowHead := writePointer - 1.U
+    windowCount := historyCount
     filterPhase := requestPhase
     tap := 0.U
     accumulator := 0.S
     busy := true.B
   }
-  val coefficient = VecInit(AudioTables.fir.map(_.S(20.W)))(Cat(filterPhase, tap))
-  val product = Cat(0.U(1.W), snapshot(tap)).asSInt * coefficient
+  // Issue tap 0 at pending, then prefetch the following tap while consuming
+  // the current one. Synchronous RAM/ROM latency does not extend PCM deadlines.
+  val readEnable = pending || (busy && tap =/= (AudioTables.taps - 1).U)
+  val readTap = Mux(pending, 0.U(7.W), tap + 1.U)
+  val readHead = Mux(pending, writePointer - 1.U, windowHead)
+  val readCount = Mux(pending, historyCount, windowCount)
+  val readAddress = (readHead - readTap)(7, 0)
+  val initialized = RegNext(readEnable && readTap < readCount, false.B)
+  val storedSample = history.read(readAddress, readEnable)
+  val sample = Mux(initialized, storedSample, 0.U(16.W))
+  when(readEnable && readTap < readCount && decimate) {
+    assert(readAddress =/= writePointer, "PCM history overwritten during MAC")
+  }
+  val coefficients = SyncReadMem(AudioTables.fir.size, SInt(20.W))
+  loadMemoryFromFileInline(coefficients, AudioTables.firFile)
+  val coefficient = coefficients.read(Cat(Mux(pending, requestPhase, filterPhase), readTap), readEnable)
+  val product = Cat(0.U(1.W), sample).asSInt * coefficient
   val sum = accumulator + product
   when(busy) {
     accumulator := sum
