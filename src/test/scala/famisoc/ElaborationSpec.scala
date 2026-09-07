@@ -1,0 +1,15 @@
+package famisoc
+
+import circt.stage.ChiselStage
+import org.scalatest.flatspec.AnyFlatSpec
+import org.scalatest.matchers.should.Matchers
+
+class ElaborationSpec extends AnyFlatSpec with Matchers {
+  "FamiSoC" should "elaborate with the public timing interface" in {
+    val chirrtl = ChiselStage.emitCHIRRTL(new FamiSoC)
+    chirrtl should include("module FamiSoC")
+    Seq("cpuEnable", "ppuEnable", "apuEnable").foreach { port =>
+      chirrtl should include(port)
+    }
+  }
+}

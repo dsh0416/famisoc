@@ -1,0 +1,22 @@
+# Scala / sbt / IDEs
+target/
+project/project/
+.bsp/
+.bloop/
+.metals/
+.scala-build/
+.idea/
+*.iml
+
+# Generated hardware and simulation output
+generated/
+test_run_dir/
+build/
+*.vcd
+*.fst
+
+# Local environment and OS files
+mise.local.toml
+.env
+.DS_Store
+Thumbs.db

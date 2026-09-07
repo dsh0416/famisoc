@@ -1,0 +1,33 @@
+[tools]
+java = "temurin-21.0.12+101.0.LTS"
+scala = "2.13.18"
+"github:sbt/sbt" = { version = "1.12.4", asset_pattern = "sbt-1.12.4.zip" }
+
+[env]
+# Keep native binaries platform-specific when sharing a checkout with WSL.
+CHISEL_FIRTOOL_CACHE = "{{config_root}}/build/firtool/{{os()}}-{{arch()}}"
+COURSIER_CACHE = "{{config_root}}/build/coursier"
+
+[tasks.compile]
+description = "Compile the Chisel sources"
+run = "sbt compile"
+
+[tasks.test]
+description = "Run elaboration smoke tests (no native simulator required)"
+run = "sbt test"
+
+[tasks.generate]
+description = "Generate SystemVerilog into generated/"
+run = "sbt \"runMain famisoc.Generate\""
+
+[tasks.check]
+description = "Compile, test, and generate RTL"
+run = "sbt compile test \"runMain famisoc.Generate\""
+
+[tasks.sim]
+description = "Check timing and reset in generated RTL (requires Icarus Verilog)"
+depends = ["generate"]
+run = [
+  "iverilog -g2012 -s timing_tb -o generated/timing_tb generated/FamiSoC.sv sim/timing_tb.sv",
+  "vvp generated/timing_tb",
+]
