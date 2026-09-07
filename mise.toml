@@ -1,7 +1,11 @@
 [tools]
-java = "temurin-21.0.12+101.0.LTS"
-scala = "2.13.18"
-"github:sbt/sbt" = { version = "1.12.4", asset_pattern = "sbt-1.12.4.zip" }
+java = "temurin-21"
+# Chisel's compiler plugin currently targets the Scala 2.13 binary line.
+scala = "2.13"
+"github:sbt/sbt" = { version = "1", asset_pattern = "sbt-*.zip" }
+
+[settings]
+lockfile = true
 
 [env]
 # Keep native binaries platform-specific when sharing a checkout with WSL.
@@ -22,7 +26,7 @@ run = "sbt \"runMain famisoc.Generate\""
 
 [tasks.check]
 description = "Compile, test, and generate RTL"
-run = "sbt compile test \"runMain famisoc.Generate\""
+run = "sbt verifyLock compile test \"runMain famisoc.Generate\""
 
 [tasks.sim]
 description = "Check timing and reset in generated RTL (requires Icarus Verilog)"
@@ -31,3 +35,15 @@ run = [
   "iverilog -g2012 -s timing_tb -o generated/timing_tb generated/FamiSoC.sv sim/timing_tb.sv",
   "vvp generated/timing_tb",
 ]
+
+[tasks."tools:update"]
+description = "Update tool locks within configured ranges and sync sbt's compiler versions (PowerShell 7)"
+run = "pwsh -File scripts/update-tools.ps1"
+
+[tasks."deps:update"]
+description = "Resolve current library ranges and regenerate lock.sbt"
+run = "sbt unlock reload lock reload"
+
+[tasks.update]
+description = "Update tool and library locks, then verify the build"
+run = ["mise run tools:update", "mise run deps:update", "mise run check"]

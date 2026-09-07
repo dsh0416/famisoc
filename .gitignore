@@ -17,6 +17,7 @@ build/
 
 # Local environment and OS files
 mise.local.toml
+mise.local.lock
 .env
 .DS_Store
 Thumbs.db
