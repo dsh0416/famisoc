@@ -11,7 +11,7 @@
 使能是在上升沿采样的单主时钟脉冲；复位期间使能为低。
 复位释放后的第 4、8、12…个上升沿推进 PPU，第 12、24…个上升沿推进 CPU/APU。
 
-APU 入口观察每一个 CPU 周期，各声道的分频和 frame sequencer 将在 APU 内实现；
+独立 `ApuSynth` 顶层观察每一个 CPU 周期，已在 APU 内实现各声道分频和 frame sequencer；
 不能把所有 APU 行为统一降到 CPU 的一半频率。
 
 这里的固定初相位只是初始工程约定，尚未模拟真机上电相位、CPU 半周期总线时序、
@@ -32,11 +32,11 @@ CPU 停顿不应停止 PPU 或 APU 的时间推进。卡带接口应保留逐周
 ## 里程碑
 
 1. 工程初始化：固定工具链，编译、elaboration、RTL 生成及基础时序仿真。
-2. CPU：总线周期 trace，官方指令，再补中断、非官方指令及 DMA 仲裁。
-3. PPU：寄存器和显存接口，逐 dot 渲染与精灵、NMI 边界验证。
-4. APU：各声道、frame sequencer、DMC DMA 和音频输出验证。
+2. 独立 APU（当前）：四声道、frame sequencer、状态/IRQ、非线性混音及 48 kHz PCM；详见 [APU](apu.md)。
+3. CPU：总线周期 trace，官方指令，再补中断、非官方指令及 DMA 仲裁。
+4. PPU 与 DMC：逐 dot 渲染、NMI 边界，随后接入 DMC 播放和 DMA。
 5. 整合：NROM 卡带、RAM、手柄，运行测试 ROM 并与参考逐周期 trace 对照。
 6. FPGA：选择开发板，加入约束与综合，验证实际输出并扩展 mapper。
 
-仓库不附带游戏 ROM。当前冒烟测试仅证明 Chisel 可以展开；RTL 仿真验证分频、
-复位和相位恢复。上述验证不代表 CPU/PPU/APU 的兼容性已经通过。
+仓库不附带游戏 ROM。当前验证包括时钟骨架、APU 定向周期测试、PCM 采样率与频带检查，
+尚未运行完整 APU 测试 ROM 或对照真实板卡录音，不代表整机兼容性已经通过。

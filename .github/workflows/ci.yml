@@ -16,8 +16,15 @@ jobs:
         env:
           MISE_LOCKED: "1"
       - name: Install RTL simulator
-        run: sudo apt-get update && sudo apt-get install -y iverilog
+        run: sudo apt-get update && sudo apt-get install -y verilator g++ make
       - name: Compile, test, and emit SystemVerilog
         run: mise run check
-      - name: Verify timing in generated RTL
+      - name: Verify RTL with Scala and ChiselSim
         run: mise run sim
+      - name: Save audio demo and DAC trace
+        uses: actions/upload-artifact@v4
+        with:
+          name: apu-audio
+          path: |
+            generated/audio/*.wav
+            generated/audio/*.csv

@@ -17,7 +17,7 @@ description = "Compile the Chisel sources"
 run = "sbt compile"
 
 [tasks.test]
-description = "Run elaboration smoke tests (no native simulator required)"
+description = "Run elaboration and audio table/filter checks (no native simulator required)"
 run = "sbt test"
 
 [tasks.generate]
@@ -25,16 +25,24 @@ description = "Generate SystemVerilog into generated/"
 run = "sbt \"runMain famisoc.Generate\""
 
 [tasks.check]
-description = "Compile, test, and generate RTL"
-run = "sbt verifyLock compile test \"runMain famisoc.Generate\""
+description = "Compile hardware and Scala simulations, test, and generate RTL"
+run = "sbt verifyLock compile \"Sim/compile\" test \"runMain famisoc.Generate\""
+
+[tasks."sim:timing"]
+description = "Check timing and reset with Scala/ChiselSim (Verilator)"
+run = "sbt \"Sim/testOnly famisoc.sim.TimingSpec\""
+
+[tasks."sim:apu"]
+description = "Run Scala APU/PCM RTL tests and render WAV/CSV (Verilator, C++ compiler, make)"
+run = "sbt \"Sim/testOnly famisoc.sim.ApuCoreSpec famisoc.sim.PcmSpec famisoc.sim.AudioSpec\""
 
 [tasks.sim]
-description = "Check timing and reset in generated RTL (requires Icarus Verilog)"
-depends = ["generate"]
-run = [
-  "iverilog -g2012 -s timing_tb -o generated/timing_tb generated/FamiSoC.sv sim/timing_tb.sv",
-  "vvp generated/timing_tb",
-]
+description = "Run timing and APU/PCM RTL verification"
+run = "sbt \"Sim/test\""
+
+[tasks.audio]
+description = "Render the APU demo using Scala/ChiselSim"
+run = "sbt \"Sim/runMain famisoc.sim.AudioRender\""
 
 [tasks."tools:update"]
 description = "Update tool locks within configured ranges and sync sbt's compiler versions (PowerShell 7)"

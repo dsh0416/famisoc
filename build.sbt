@@ -9,10 +9,16 @@ ThisBuild / organization := "io.github.dsh0416"
 
 val chiselVersion = "[7,8)"
 lazy val verifyLock = taskKey[Unit]("Require a current dependency lock before verification")
+lazy val Sim = config("sim") extend Test
 
 lazy val root = (project in file("."))
+  .configs(Sim)
+  .settings(inConfig(Sim)(Defaults.testSettings))
   .settings(
     name := "famisoc",
+    Sim / dependencyClasspath := (Test / fullClasspath).value,
+    Sim / parallelExecution := false,
+    Sim / logBuffered := false,
     // sbt-lock defaults to Compile only; lock tests and compiler plugins too.
     com.github.tkawachi.sbtlock.SbtLockKeys.collectLockModuleIDs :=
       update.value.configurations.flatMap(_.modules).filterNot(_.evicted).map(_.module).distinct,

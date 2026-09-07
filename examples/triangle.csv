@@ -1,0 +1,10 @@
+# cpu_cycle,operation,address_hex,data_hex[,read_mask_hex]
+# Triangle at approximately 220 Hz. The DAC holds its last step when disabled.
+1,W,4015,04
+2,W,4008,FF
+3,W,400A,FD
+4,W,400B,00
+5,W,4017,C0
+100,R,4015,04,DF
+894887,W,4015,00
+894888,R,4015,00,DF

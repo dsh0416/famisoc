@@ -2,7 +2,8 @@ package famisoc
 
 import chisel3._
 
-/** Initial NTSC timing shell; CPU, PPU, and APU are not implemented yet.
+/** NTSC SoC timing shell; instruction execution and PPU are not connected yet.
+  * The standalone audio implementation is available as apu.ApuSynth.
   *
   * The input clock is the NTSC master clock. All future logic stays in this
   * clock domain and advances on enables, rather than fabric-generated clocks.

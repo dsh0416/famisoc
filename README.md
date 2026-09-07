@@ -3,8 +3,10 @@
 使用 Scala / Chisel 实现 clock-accurate Famicom FPGA SoC 的试验项目。
 首个目标是 NTSC Ricoh 2A03（CPU + APU）与 2C02（PPU）的周期行为。
 
-当前处于仓库初始化阶段：已有可构建的 Chisel 工程、RTL 生成入口、NTSC 时钟使能
-骨架及验证流程。**CPU 指令、PPU 渲染、APU 声音、总线及卡带尚未实现，不能运行游戏。**
+目前已实现独立 NTSC APU：Pulse 1/2、Triangle、Noise、frame counter、状态/IRQ，
+以及 `$4011` DAC 电平。Chisel 内完成非线性混音、抗混叠重采样和 48 kHz / 16-bit 单声道 PCM 输出。
+可用带周期时间戳的寄存器访问驱动，无需 CPU 指令执行。
+**CPU、PPU、DMC 播放/DMA、SoC 总线及卡带尚未实现，不能运行游戏。**
 
 ## 工具链
 
@@ -50,21 +52,35 @@ Maven 版本范围也可能包含预发布版本：当前库锁解析到 ScalaTe
 | 命令 | 用途 |
 | --- | --- |
 | `mise run compile` | 编译 Scala / Chisel |
-| `mise run test` | Chisel elaboration 冒烟测试，不需要原生仿真器 |
-| `mise run generate` | 生成 `generated/FamiSoC.sv` |
-| `mise run check` | 检查依赖锁、编译、冒烟测试和 RTL 生成 |
-| `mise run sim` | 生成 RTL 并验证时钟使能及复位，需要 PATH 中有 `iverilog` 和 `vvp` |
+| `mise run test` | Chisel 展开、混音表和滤波器检查，不需要原生仿真器 |
+| `mise run generate` | 生成时序骨架、独立 APU 和 PCM 的 SystemVerilog 模块 |
+| `mise run check` | 检查依赖锁、编译硬件与仿真代码、快速测试和 RTL 生成 |
+| `mise run sim:timing` | Scala / ChiselSim 验证时钟使能及复位 |
+| `mise run sim:apu` | Scala / ChiselSim 验证声道/帧时序、PCM，生成 WAV 和 DAC trace |
+| `mise run sim` | 运行全部 RTL 验证 |
+| `mise run audio` | 单独渲染 1 秒 APU WAV 示例 |
 
-Ubuntu / WSL 可用 `sudo apt-get install iverilog` 安装 RTL 仿真器；
+Ubuntu / WSL 可用 `sudo apt-get install verilator g++ make` 安装仿真依赖；
 在 WSL 内运行 mise 任务时，需在 WSL 内另行安装 mise 和工具链。
 GitHub Actions 在 Ubuntu 上执行完整检查及 RTL 仿真。
+
+Windows 可直接执行 `mise run check`；运行 RTL 仿真时，在同一仓库的 WSL 终端执行
+`mise trust`、`mise install --locked` 和 `mise run sim`。
+全部测试、寄存器回放和 WAV 写入均由 Scala 实现，使用 Chisel 内置的 ChiselSim，
+无需另外引入测试框架依赖。Verilator 及 C++ 编译器仅作为自动生成的仿真后端，
+仓库不维护 C++、Python 或手写 SystemVerilog testbench。
+输出为 `generated/audio/apu-demo.wav`（1 秒）和
+`generated/audio/apu-demo-dac.csv`（DAC 跳变后的逐周期时间戳）。
+详细寄存器接口、Triangle 阶梯行为、PCM 滤波及 trace 回放格式见 [APU 文档](docs/apu.md)。
 
 ## 目录
 
 ```text
 src/main/scala/famisoc/   Chisel 硬件和 RTL 生成入口
-src/test/scala/famisoc/   Scala elaboration 测试
-sim/                     生成后 RTL 的时序测试
+src/main/scala/famisoc/apu/ 独立 APU 与 PCM 链路
+src/test/scala/famisoc/   Scala elaboration 和滤波表测试
+src/sim/scala/famisoc/sim/ ChiselSim 时序测试、PCM 验证、CSV 回放和 WAV 写入
+examples/                按 CPU 周期标记的寄存器访问序列
 docs/architecture.md     时序约定、实现范围与后续步骤
 generated/               生成产物（不提交）
 ```
