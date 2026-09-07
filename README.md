@@ -6,7 +6,9 @@
 目前已实现独立 NTSC APU：Pulse 1/2、Triangle、Noise、frame counter、状态/IRQ，
 以及 `$4011` DAC 电平。Chisel 内完成非线性混音、抗混叠重采样和 48 kHz / 16-bit 单声道 PCM 输出。
 可用带周期时间戳的寄存器访问驱动，无需 CPU 指令执行。
-**CPU、PPU、DMC 播放/DMA、SoC 总线及卡带尚未实现，不能运行游戏。**
+`FamiSoC` 已集成 CPU 地址总线、2 KiB RAM/镜像和完整 APU 音频链路；
+CPU 请求由外部驱动，PPU、手柄和卡带提供预留端口。详见 [总线接口](docs/bus.md)。
+**CPU 指令执行、PPU、DMC 播放/DMA、手柄和卡带尚未实现，不能运行游戏。**
 
 ## 工具链
 
@@ -53,10 +55,11 @@ Maven 版本范围也可能包含预发布版本：当前库锁解析到 ScalaTe
 | --- | --- |
 | `mise run compile` | 编译 Scala / Chisel |
 | `mise run test` | Chisel 展开、混音表和滤波器检查，不需要原生仿真器 |
-| `mise run generate` | 生成时序骨架、独立 APU 和 PCM 的 SystemVerilog 模块 |
+| `mise run generate` | 生成集成总线/RAM/APU 的 SoC、独立 APU 和 PCM 的 SystemVerilog |
 | `mise run check` | 检查依赖锁、编译硬件与仿真代码、快速测试和 RTL 生成 |
 | `mise run sim:timing` | Scala / ChiselSim 验证时钟使能及复位 |
 | `mise run sim:apu` | Scala / ChiselSim 验证声道/帧时序、PCM，生成 WAV 和 DAC trace |
+| `mise run sim:bus` | 验证 CPU 译码、RAM 镜像、open bus 与 SoC/APU 集成 |
 | `mise run sim` | 运行全部 RTL 验证 |
 | `mise run audio` | 单独渲染 1 秒 APU WAV 示例 |
 
@@ -78,6 +81,7 @@ Windows 可直接执行 `mise run check`；运行 RTL 仿真时，在同一仓�
 ```text
 src/main/scala/famisoc/   Chisel 硬件和 RTL 生成入口
 src/main/scala/famisoc/apu/ 独立 APU 与 PCM 链路
+src/main/scala/famisoc/bus/ CPU 总线契约、地址译码、RAM 和 open bus
 src/test/scala/famisoc/   Scala elaboration 和滤波表测试
 src/sim/scala/famisoc/sim/ ChiselSim 时序测试、PCM 验证、CSV 回放和 WAV 写入
 examples/                按 CPU 周期标记的寄存器访问序列

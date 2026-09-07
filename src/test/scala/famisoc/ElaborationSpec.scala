@@ -5,10 +5,10 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
 class ElaborationSpec extends AnyFlatSpec with Matchers {
-  "FamiSoC" should "elaborate with the public timing interface" in {
+  "FamiSoC" should "elaborate the bus, RAM and APU with peripheral interfaces" in {
     val chirrtl = ChiselStage.emitCHIRRTL(new FamiSoC)
     chirrtl should include("module FamiSoC")
-    Seq("cpuEnable", "ppuEnable", "apuEnable").foreach { port =>
+    Seq("cpuEnable", "ppuEnable", "apuEnable", "CpuBus", "ApuAudio", "cartridge", "pcmValid").foreach { port =>
       chirrtl should include(port)
     }
   }

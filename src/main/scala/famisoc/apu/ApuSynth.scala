@@ -2,22 +2,20 @@ package famisoc.apu
 
 import chisel3._
 
-/** Standalone master-clock APU. Bus transactions are sampled on cpuEnable.
+/** Shared APU/audio path with a system-supplied CPU enable.
+  * Enable must pulse every 12 master clocks, independently of CPU bus activity.
   * PCM has no backpressure: a consumer must accept each valid sample or use a FIFO.
   */
-class ApuSynth extends Module {
+class ApuAudio extends Module {
   val io = IO(new Bundle {
     val bus = new ApuBus
-    val cpuEnable = Output(Bool())
+    val cpuEnable = Input(Bool())
     val irq = Output(Bool())
     val debug = Output(new ApuDebug)
     val mixed = Output(UInt(16.W))
     val pcmValid = Output(Bool())
     val pcm = Output(SInt(16.W))
   })
-  val divider = RegInit(0.U(4.W))
-  divider := Mux(divider === 11.U, 0.U, divider + 1.U)
-  io.cpuEnable := divider === 11.U && !reset.asBool
   val core = Module(new ApuCore)
   core.io.cpuEnable := io.cpuEnable
   core.io.bus <> io.bus
@@ -35,4 +33,27 @@ class ApuSynth extends Module {
   pcm.io.level := mixer.io.level
   io.pcmValid := pcm.io.valid
   io.pcm := pcm.io.sample
+}
+
+/** Standalone audio wrapper, retaining the original public interface. */
+class ApuSynth extends Module {
+  val io = IO(new Bundle {
+    val bus = new ApuBus
+    val cpuEnable = Output(Bool())
+    val irq = Output(Bool())
+    val debug = Output(new ApuDebug)
+    val mixed = Output(UInt(16.W))
+    val pcmValid = Output(Bool())
+    val pcm = Output(SInt(16.W))
+  })
+  val timing = Module(new famisoc.NtscTiming)
+  val audio = Module(new ApuAudio)
+  io.cpuEnable := timing.io.cpuEnable
+  audio.io.cpuEnable := io.cpuEnable
+  audio.io.bus <> io.bus
+  io.irq := audio.io.irq
+  io.debug := audio.io.debug
+  io.mixed := audio.io.mixed
+  io.pcmValid := audio.io.pcmValid
+  io.pcm := audio.io.pcm
 }

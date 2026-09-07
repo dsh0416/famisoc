@@ -37,8 +37,12 @@ description = "Run Scala APU/PCM RTL tests and render WAV/CSV (Verilator, C++ co
 run = "sbt \"Sim/testOnly famisoc.sim.ApuCoreSpec famisoc.sim.PcmSpec famisoc.sim.AudioSpec\""
 
 [tasks.sim]
-description = "Run timing and APU/PCM RTL verification"
+description = "Run timing, CPU bus, SoC and APU/PCM RTL verification"
 run = "sbt \"Sim/test\""
+
+[tasks."sim:bus"]
+description = "Verify CPU address decoding, RAM, open bus and SoC/APU integration"
+run = "sbt \"Sim/testOnly famisoc.sim.CpuBusSpec famisoc.sim.SoCBusSpec\""
 
 [tasks.audio]
 description = "Render the APU demo using Scala/ChiselSim"

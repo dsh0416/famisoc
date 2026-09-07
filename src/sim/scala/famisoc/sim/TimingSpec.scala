@@ -2,12 +2,12 @@ package famisoc.sim
 
 import chisel3._
 import chisel3.simulator.scalatest.ChiselSim
-import famisoc.FamiSoC
+import famisoc.NtscTiming
 import org.scalatest.flatspec.AnyFlatSpec
 
 class TimingSpec extends AnyFlatSpec with ChiselSim {
-  "FamiSoC" should "produce NTSC enables and recover phase after reset" in {
-    simulate(new FamiSoC) { dut =>
+  "NtscTiming" should "produce NTSC enables and recover phase after reset" in {
+    simulate(new NtscTiming) { dut =>
       def reset(): Unit = {
         dut.reset.poke(true); dut.clock.step(2)
         dut.io.cpuEnable.expect(false); dut.io.ppuEnable.expect(false); dut.io.apuEnable.expect(false)
