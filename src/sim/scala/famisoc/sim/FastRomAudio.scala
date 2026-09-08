@@ -9,7 +9,10 @@ import famisoc.bus.{CpuPort, DevicePort}
 import famisoc.cpu.{Cpu6502, OamDma}
 import famisoc.ppu.PpuCore
 import java.awt.image.BufferedImage
+import java.nio.{ByteBuffer, ByteOrder}
+import java.nio.channels.FileChannel
 import java.nio.file.{Files, Path, Paths}
+import java.nio.file.StandardOpenOption.READ
 import javax.imageio.ImageIO
 import scala.collection.mutable.ArrayBuffer
 
@@ -111,7 +114,98 @@ class FastCpuBus extends Module {
   * nonlinear mixer are the production RTL modules; FastCpuBus preserves the
   * address map while substituting an asynchronous simulation RAM.
   */
-class FastRomAudioHarness(prgSize: Int, prgHexFile: String, chrHexFile: String, verticalMirroring: Boolean) extends Module {
+class PpuFrameFileWriter(directory: String) extends ExtModule(Map("DIRECTORY" -> StringParam(directory.replace('\\', '/')))) {
+  val clock = IO(Input(Clock()))
+  val reset = IO(Input(Bool()))
+  val valid = IO(Input(Bool()))
+  val pixel = IO(Input(UInt(9.W)))
+  val frameStart = IO(Input(Bool()))
+  val frameEnd = IO(Input(Bool()))
+  val frameNumber = IO(Input(UInt(32.W)))
+  setInline("PpuFrameFileWriter.sv",
+    """module PpuFrameFileWriter #(
+      |  parameter DIRECTORY = ""
+      |) (
+      |  input clock,
+      |  input reset,
+      |  input valid,
+      |  input [8:0] pixel,
+      |  input frameStart,
+      |  input frameEnd,
+      |  input [31:0] frameNumber
+      |);
+      |  integer fileHandle;
+      |  string fileName;
+      |  initial fileHandle = 0;
+      |  always @(posedge clock) begin
+      |    if (reset) begin
+      |      if (fileHandle != 0) $fclose(fileHandle);
+      |      fileHandle = 0;
+      |    end else if (valid) begin
+      |      if (frameStart) begin
+      |        fileName = $sformatf("%s/frame-%08d.ppu", DIRECTORY, frameNumber);
+      |        fileHandle = $fopen(fileName, "wb");
+      |        if (fileHandle == 0) $fatal(1, "Cannot open PPU frame file %s", fileName);
+      |      end
+      |      if (fileHandle != 0) begin
+      |        $fwrite(fileHandle, "%c%c", pixel[7:0], {7'b0, pixel[8]});
+      |        if (frameEnd) begin
+      |          $fclose(fileHandle);
+      |          fileHandle = 0;
+      |        end
+      |      end
+      |    end
+      |  end
+      |endmodule
+      |""".stripMargin)
+}
+
+class PcmSampleFileWriter(directory: String) extends ExtModule(Map("DIRECTORY" -> StringParam(directory.replace('\\', '/')))) {
+  val clock = IO(Input(Clock()))
+  val reset = IO(Input(Bool()))
+  val valid = IO(Input(Bool()))
+  val record = IO(Input(UInt(32.W)))
+  val flush = IO(Input(Bool()))
+  val frameNumber = IO(Input(UInt(32.W)))
+  setInline("PcmSampleFileWriter.sv",
+    """module PcmSampleFileWriter #(
+      |  parameter DIRECTORY = ""
+      |) (
+      |  input clock,
+      |  input reset,
+      |  input valid,
+      |  input [31:0] record,
+      |  input flush,
+      |  input [31:0] frameNumber
+      |);
+      |  integer fileHandle;
+      |  string fileName;
+      |  initial fileHandle = 0;
+      |  always @(posedge clock) begin
+      |    if (reset) begin
+      |      if (fileHandle != 0) $fclose(fileHandle);
+      |      fileHandle = 0;
+      |    end else begin
+      |      if (valid) begin
+      |        if (fileHandle == 0) begin
+      |          fileName = $sformatf("%s/audio-%08d.pcm", DIRECTORY, frameNumber);
+      |          fileHandle = $fopen(fileName, "wb");
+      |          if (fileHandle == 0) $fatal(1, "Cannot open PCM sample file %s", fileName);
+      |        end
+      |        $fwrite(fileHandle, "%c%c%c%c", record[7:0], record[15:8], record[23:16], record[31:24]);
+      |      end
+      |      if (flush && fileHandle != 0) begin
+      |        $fclose(fileHandle);
+      |        fileHandle = 0;
+      |      end
+      |    end
+      |  end
+      |endmodule
+      |""".stripMargin)
+}
+
+class FastRomAudioHarness(prgSize: Int, prgHexFile: String, chrHexFile: String, verticalMirroring: Boolean,
+                          frameDumpDirectory: Option[String] = None) extends Module {
   require(prgSize == 16384 || prgSize == 32768)
   val sampleAddress = IO(Input(UInt(12.W)))
   val sampleData = IO(Output(UInt(8192.W)))
@@ -170,33 +264,61 @@ class FastRomAudioHarness(prgSize: Int, prgHexFile: String, chrHexFile: String, 
     ciram(ciramAddress) := ppu.io.memory.writeData
   }
 
-  // The host reads this only immediately after advancing to a frame boundary.
-  val framePixels = Mem(256 * 240, UInt(9.W))
   val completedFrames = RegInit(0.U(32.W))
-  when(ppu.io.pixel.valid) {
-    framePixels(Cat(ppu.io.pixel.y, ppu.io.pixel.x)) := Cat(ppu.io.pixel.emphasis, ppu.io.pixel.color)
-    when(ppu.io.pixel.frameEnd) { completedFrames := completedFrames + 1.U }
+  when(ppu.io.pixel.frameEnd) { completedFrames := completedFrames + 1.U }
+  frameDumpDirectory match {
+    case Some(directory) =>
+      val writer = Module(new PpuFrameFileWriter(directory))
+      writer.clock := clock
+      writer.reset := reset.asBool
+      writer.valid := ppu.io.pixel.valid
+      writer.pixel := Cat(ppu.io.pixel.emphasis, ppu.io.pixel.color)
+      writer.frameStart := ppu.io.pixel.frameStart
+      writer.frameEnd := ppu.io.pixel.frameEnd
+      writer.frameNumber := completedFrames + 1.U
+      frameData := 0.U
+    case None =>
+      // Non-live tests retain a random-access snapshot for PNG assertions.
+      val framePixels = Mem(256 * 240, UInt(9.W))
+      when(ppu.io.pixel.valid) {
+        framePixels(Cat(ppu.io.pixel.y, ppu.io.pixel.x)) := Cat(ppu.io.pixel.emphasis, ppu.io.pixel.color)
+      }
+      frameData := VecInit((0 until 256).map(x => framePixels(Cat(frameAddress, x.U(8.W))))).asUInt
   }
-  frameData := VecInit((0 until 256).map(x => framePixels(Cat(frameAddress, x.U(8.W))))).asUInt
 
   mixer.io.pulse1 := apu.io.debug.pulse1; mixer.io.pulse2 := apu.io.debug.pulse2
   mixer.io.triangle := apu.io.debug.triangle; mixer.io.noise := apu.io.debug.noise; mixer.io.dmc := apu.io.debug.dmc
   // 48 kHz / NTSC CPU clock = 352 / 13125. Store box-filter sums and counts;
   // division and the DC blocker run once per output sample on the host.
   val ratePhase = RegInit(0.U(14.W)); val levelSum = RegInit(0.U(22.W)); val levelCount = RegInit(0.U(6.W))
-  val samples = Mem(4096, UInt(32.W)); val samplesWritten = RegInit(0.U(32.W))
+  val samplesWritten = RegInit(0.U(32.W))
   val nextRate = ratePhase + 352.U; val nextSum = levelSum + mixer.io.level; val nextCount = levelCount + 1.U
+  val sampleReady = cpuEnable && nextRate >= 13125.U
+  val sampleRecord = Cat(nextCount, 0.U(4.W), nextSum)
   when(cpuEnable) {
     when(nextRate >= 13125.U) {
       ratePhase := nextRate - 13125.U
-      samples(samplesWritten(11, 0)) := Cat(nextCount, 0.U(4.W), nextSum)
       samplesWritten := samplesWritten + 1.U; levelSum := 0.U; levelCount := 0.U
     }.otherwise { ratePhase := nextRate; levelSum := nextSum; levelCount := nextCount }
   }
   sampleCount := samplesWritten
-  // One wide transfer amortizes the command/acknowledgement overhead of the
-  // ChiselSim control pipe. Total transferred bytes stay the same.
-  sampleData := VecInit((0 until 256).map(i => samples((sampleAddress + i.U)(11, 0)))).asUInt
+  frameDumpDirectory match {
+    case Some(directory) =>
+      val writer = Module(new PcmSampleFileWriter(directory))
+      writer.clock := clock
+      writer.reset := reset.asBool
+      writer.valid := sampleReady
+      writer.record := sampleRecord
+      writer.flush := ppu.io.pixel.frameEnd
+      writer.frameNumber := completedFrames + 1.U
+      sampleData := 0.U
+    case None =>
+      val samples = Mem(4096, UInt(32.W))
+      when(sampleReady) { samples(samplesWritten(11, 0)) := sampleRecord }
+      // One wide transfer amortizes the command/acknowledgement overhead of the
+      // ChiselSim control pipe. Total transferred bytes stay the same.
+      sampleData := VecInit((0 until 256).map(i => samples((sampleAddress + i.U)(11, 0)))).asUInt
+  }
 
   val cpuCycles = RegInit(0.U(64.W)); when(cpuEnable) { cpuCycles := cpuCycles + 1.U }
   val events = Mem(4096, UInt(80.W)); val writes = RegInit(0.U(32.W))
@@ -289,6 +411,14 @@ object FastRomAudio extends ChiselSim {
 }
 
 object PpuFrameCapture extends PeekPokeAPI {
+  def decodeRaw(raw: Array[Byte]): Array[Int] = {
+    require(raw.length == 256 * 240 * 2, s"Invalid raw PPU frame: ${raw.length} bytes")
+    Array.tabulate(256 * 240) { index =>
+      val value = (raw(index * 2) & 255) | ((raw(index * 2 + 1) & 1) << 8)
+      NesPalette(value & 63, value >> 6)
+    }
+  }
+
   def readRgb(dut: FastRomAudioHarness): Array[Int] = {
     val pixels = new Array[Int](256 * 240)
     for (y <- 0 until 240) {
@@ -341,21 +471,20 @@ object FastRomLive extends ChiselSim with PeekPokeAPI {
     }
   }
 
-  private def readPcm(dut: FastRomAudioHarness, from: Long, until: Long, blocker: DcBlocker): Array[Short] = {
-    require(until >= from && until - from <= 4096, "Live PCM capture overflow")
-    val result = ArrayBuffer.empty[Short]
-    var position = from
-    while (position < until) {
-      dut.sampleAddress.poke(position & 4095); var packed = dut.sampleData.peek().litValue
-      for (_ <- 0 until math.min(256L, until - position).toInt) {
-        val record = packed & 0xffffffffL; packed >>= 32
-        val count = ((record >> 26) & 63).toInt
-        require(count > 0)
-        result += blocker((record & 0x3ffffffL).toLong, count)
-        position += 1
+  private def readRawPcm(path: Path, count: Int, blocker: DcBlocker): Array[Short] = {
+      require(count >= 0 && count <= 4096, "Live PCM capture overflow")
+      if (count == 0) return Array.emptyShortArray
+      val bytes = ByteBuffer.allocate(count * 4).order(ByteOrder.LITTLE_ENDIAN)
+      val channel = FileChannel.open(path, READ)
+      try while (bytes.hasRemaining) require(channel.read(bytes) >= 0, "Truncated live PCM stream")
+      finally channel.close()
+      bytes.flip()
+      Array.fill(count) {
+        val record = bytes.getInt() & 0xffffffffL
+        val samples = ((record >> 26) & 63).toInt
+        require(samples > 0)
+        blocker(record & 0x3ffffffL, samples)
       }
-    }
-    result.toArray
   }
 
   def main(args: Array[String]): Unit = {
@@ -372,9 +501,11 @@ object FastRomLive extends ChiselSim with PeekPokeAPI {
     val prgHex = rom.writePrgHex(hexDirectory); val chrHex = rom.writeChrHex(hexDirectory)
     println(f"NROM: PRG=${rom.prg.length}, CHR=${rom.chr.length}, CRC32=${rom.crc32}%08X")
     val modelThreads = sys.env.getOrElse("FAMISOC_VERILATOR_THREADS", "1")
+    val profile = sys.env.get("FAMISOC_PROFILE").contains("1")
     println(s"Building live Verilator model; threads=$modelThreads")
 
-    simulate(new FastRomAudioHarness(rom.prg.length, prgHex.toString, chrHex.toString, rom.vertical),
+    simulate(new FastRomAudioHarness(rom.prg.length, prgHex.toString, chrHex.toString, rom.vertical,
+      frameDumpDirectory = Some(directory.toString)),
       settings = AudioSimulation.fastSettings[FastRomAudioHarness]) { dut =>
       dut.sampleAddress.poke(0); dut.eventAddress.poke(0); dut.frameAddress.poke(0)
       dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
@@ -386,17 +517,24 @@ object FastRomLive extends ChiselSim with PeekPokeAPI {
       var samplesRead = 0L; var eventsRead = 0L; var frames = 0L
       val startedAt = System.nanoTime()
       try while (samplesRead < sampleLimit) {
+        val stepStarted = System.nanoTime()
         val nextFrame = dut.frames.peek().litValue + 1
         dut.clock.stepUntil(dut.frames, nextFrame, 341 * 262 + 2)
         require(!dut.jammed.peek().litToBoolean, f"CPU jammed at $$${dut.pc.peek().litValue.toInt}%04x")
         frames += 1
 
-        val produced = dut.sampleCount.peek().litValue.toLong
-        val end = math.min(produced, sampleLimit)
-        val pcm = readPcm(dut, samplesRead, end, blocker)
+        val pcmStarted = System.nanoTime()
+        // The file length is the commit point. It can trail sampleCount by one
+        // edge when a PCM sample and frame boundary coincide.
+        val samplePath = directory.resolve(f"audio-$frames%08d.pcm")
+        val committed = if (Files.exists(samplePath)) Files.size(samplePath) / 4 else 0L
+        val end = math.min(samplesRead + committed, sampleLimit)
+        val pcm = readRawPcm(samplePath, (end - samplesRead).toInt, blocker)
+        Files.deleteIfExists(samplePath)
         samplesRead = end
-        val frameName = f"frame-$frames%08d.rgb"
-        PpuFrameCapture.writeRgb(dut, directory.resolve(frameName))
+        val frameStarted = System.nanoTime()
+        val frameName = f"frame-$frames%08d.ppu"
+        require(Files.size(directory.resolve(frameName)) == 256 * 240 * 2, "Incomplete PPU frame stream")
         println(s"FRAME $frames $frameName")
         if (pcm.nonEmpty) {
           val audioName = f"audio-$frames%08d.wav"
@@ -404,6 +542,7 @@ object FastRomLive extends ChiselSim with PeekPokeAPI {
           println(s"AUDIO $frames $audioName")
         }
 
+        val traceStarted = System.nanoTime()
         val written = dut.eventCount.peek().litValue.toLong
         require(written - eventsRead <= 4096, "APU trace capture overflow")
         while (eventsRead < written) {
@@ -411,10 +550,12 @@ object FastRomLive extends ChiselSim with PeekPokeAPI {
           trace.write(f"${event >> 16},${0x4000 | ((event >> 8) & 255).toInt}%04x,${(event & 255).toInt}%02x\n")
           eventsRead += 1
         }
-        trace.flush()
+        if (frames % 60 == 0) trace.flush()
+        val workFinished = System.nanoTime()
         val emulated = samplesRead.toDouble / 48000.0
         val elapsed = (System.nanoTime() - startedAt) / 1e9
         println(f"LIVE frame=$frames emulated=$emulated%.3f wall=$elapsed%.3f speed=${if (elapsed == 0) 0 else emulated / elapsed}%.3fx PC=$$${dut.pc.peek().litValue.toInt}%04x")
+        if (profile) println(f"PROFILE frame=$frames step=${(pcmStarted - stepStarted) / 1e6}%.2fms pcm=${(frameStarted - pcmStarted) / 1e6}%.2fms frame=${(traceStarted - frameStarted) / 1e6}%.2fms trace=${(workFinished - traceStarted) / 1e6}%.2fms")
         System.out.flush()
 
         val aheadNanos = startedAt + (emulated * 1e9).toLong - System.nanoTime()

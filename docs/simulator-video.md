@@ -32,7 +32,8 @@ Linux 桌面则直接启动本机子 JVM。后台直接复用编译后的类与�
 **默认是持续实时会话**：RTL 每完成一帧就立即发布视频及这帧期间产生的 PCM，不再等待整段预渲染。
 `-Seconds 0`（默认）持续运行到停止、换 ROM 或关窗；可用 `-Seconds 1` 设置自动停止的模拟时间上限，最大 120 秒。
 若仿真快于真机，worker 会按模拟时间节流到最多 1×；若慢于 1×，不会跳过周期或帧，音频队列耗尽后会等待下一块。
-帧/音频跨进程临时块在读取后删除，日志和 APU trace 保存在对应任务目录中。
+PPU 以每像素 9-bit（6-bit 调色板索引 + 3-bit emphasis）的原始帧跨进程传输，桌面端读取后直接转换；
+不再通过逐行仿真控制口读取，也不生成中间 RGB 文件。帧/音频临时块在读取后删除，日志和 APU trace 保存在对应任务目录中。
 快速路径按一个 PPU dot 一个仿真时钟、每三个 dot 推进一次 CPU/APU；严格主时钟路径的限制见 [ROM 音频说明](rom-audio.md)。
 
 交互入口默认使用 clock-compressed harness：CPU、OAM DMA、APU 声道、PPU 和非线性混音器仍是生产 RTL，
@@ -111,8 +112,11 @@ mise run video:device
   不在无显示设备的 CI 自动执行。
 
 本机 Windows / RTX 4090 已通过真实窗口读回检查。实时 worker 的有限时长冒烟测试确认在进程结束前
-连续发布 `FRAME`/`AUDIO` 块。此前无 PPU 快速路径的性能数字不再适用于
-现在每 CPU 周期执行三个 PPU dot，并包含精灵选择、取数与合成；最终性能基准仍需用目标 ROM 重新建立。
+连续发布 `FRAME`/`AUDIO` 块。以 Donkey Kong NROM、WSL Verilator 单线程的 0.1 秒短基准计，
+逐帧控制口读取版本约为 0.019×，流式 PPU/PCM 输出和逐 dot OAM 评估后稳定帧约为 0.15×；
+绝对速度会随 CPU、文件系统和 Verilator 版本变化。4-thread 模型在该规模下约为 0.088×，因此默认仍为单线程。
+设置环境变量 `FAMISOC_PROFILE=1` 会输出每帧的 RTL、PCM、frame 和 trace 分段耗时；
+Windows launcher 会把该设置转发给 WSL worker。
 另外已验证真实 WSL 仿真子进程在编译阶段取消、退出，并继续接受下一次 ROM 请求。
 CLI/输入拒绝、路径引用、framebuffer、PPU 光栅和 ROM 格式无设备测试通过。
 参考：[GLFW 窗口与 framebuffer 尺寸](https://www.glfw.org/docs/latest/window.html)、

@@ -21,6 +21,7 @@ object SimulatorBackend {
   }
   def command(root: Path, rom: Path, output: Path, cancel: Path, seconds: Double, threads: Int): Launch = {
     require(threads >= 1 && threads <= 8)
+    val profile = if (sys.env.get("FAMISOC_PROFILE").contains("1")) "1" else "0"
     val args = Seq("famisoc.sim.SimulatorRomWorker", cancel.toAbsolutePath.toString,
       rom.toAbsolutePath.toString, "--seconds", seconds.toString, "--out", output.toAbsolutePath.toString)
     val cp = System.getProperty("java.class.path")
@@ -31,7 +32,8 @@ object SimulatorBackend {
       val wrapper = wslPath(root.resolve("scripts/verilator-mt").toAbsolutePath.toString)
       val cmd = "set -e; cd " + quote(wslPath(root.toAbsolutePath.toString)) +
         "; real_verilator=$(type -P verilator); export FAMISOC_REAL_VERILATOR=\"$real_verilator\"" +
-        "; export FAMISOC_VERILATOR_THREADS=" + threads + "; export PATH=" + quote(wrapper) + ":\"$PATH\"" +
+        "; export FAMISOC_VERILATOR_THREADS=" + threads + "; export FAMISOC_PROFILE=" + profile +
+        "; export PATH=" + quote(wrapper) + ":\"$PATH\"" +
         "; if type -P mise >/dev/null 2>&1; then runner=$(type -P mise); else runner=\"$HOME/.local/bin/mise\"; fi; " +
         "exec \"$runner\" exec -- java -cp " + quote(linuxCp) + " " + linuxArgs.map(quote).mkString(" ")
       // Script over stdin avoids wsl.exe / Windows command-line quote rewriting.
@@ -43,7 +45,8 @@ object SimulatorBackend {
       val wrapper = root.resolve("scripts/verilator-mt").toAbsolutePath.toString
       Launch(Seq(Paths.get(System.getProperty("java.home"), "bin", "java").toString, "-cp", cp) ++ args,
         environment = Map("PATH" -> (wrapper + java.io.File.pathSeparator + sys.env.getOrElse("PATH", "")),
-          "FAMISOC_REAL_VERILATOR" -> path, "FAMISOC_VERILATOR_THREADS" -> threads.toString))
+          "FAMISOC_REAL_VERILATOR" -> path, "FAMISOC_VERILATOR_THREADS" -> threads.toString,
+          "FAMISOC_PROFILE" -> profile))
     }
   }
 }
@@ -146,12 +149,9 @@ final class SimulatorMedia(root: Path, seconds: Double, verilatorThreads: Int = 
             if (line.startsWith("LIVE_START")) publish(MediaState("Running live RTL", name, "Waiting for first complete PPU frame", busy = true))
             if (line.startsWith("LIVE ")) publish(MediaState("Running live RTL", name, line.stripPrefix("LIVE "), busy = true))
             if (line.startsWith("FRAME ") && id == generation.get() && !job.cancelled.get()) {
-              val path = artifact(line, "FRAME", "rgb")
+              val path = artifact(line, "FRAME", "ppu")
               val bytes = Files.readAllBytes(path)
-              require(bytes.length == 256 * 240 * 3, "Invalid PPU frame artifact")
-              val pixels = Array.tabulate(256 * 240) { index =>
-                ((bytes(index * 3) & 255) << 16) | ((bytes(index * 3 + 1) & 255) << 8) | (bytes(index * 3 + 2) & 255)
-              }
+              val pixels = PpuFrameCapture.decodeRaw(bytes)
               Files.deleteIfExists(path)
               videoFrame.set(pixels); videoSerial.incrementAndGet()
             }

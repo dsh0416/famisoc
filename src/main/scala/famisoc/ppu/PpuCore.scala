@@ -95,6 +95,13 @@ class PpuCore extends Module {
   val spriteIndex = RegInit(VecInit(Seq.fill(8)(0.U(6.W))))
   val spritePatternLow = RegInit(VecInit(Seq.fill(8)(0.U(8.W))))
   val spritePatternHigh = RegInit(VecInit(Seq.fill(8)(0.U(8.W))))
+  val evaluatedValid = RegInit(VecInit(Seq.fill(8)(false.B)))
+  val evaluatedX = RegInit(VecInit(Seq.fill(8)(0.U(8.W))))
+  val evaluatedAttribute = RegInit(VecInit(Seq.fill(8)(0.U(8.W))))
+  val evaluatedTile = RegInit(VecInit(Seq.fill(8)(0.U(8.W))))
+  val evaluatedRow = RegInit(VecInit(Seq.fill(8)(0.U(4.W))))
+  val evaluatedIndex = RegInit(VecInit(Seq.fill(8)(0.U(6.W))))
+  val evaluatedCount = RegInit(0.U(4.W))
 
   val palette = RegInit(VecInit(Seq.fill(32)(0.U(6.W))))
   def paletteIndex(address: UInt): UInt = {
@@ -213,43 +220,50 @@ class PpuCore extends Module {
     }
   }
 
-  // Evaluate OAM for the following visible scanline. The OAM Y byte is one
-  // less than the first covered scanline, including the $ff -> 0 wrap.
+  // Evaluate one OAM entry per dot into a second set of eight slots. This keeps
+  // the current scanline's sprites intact and avoids a 64-entry combinational
+  // scan on every simulator clock. The OAM Y byte is one less than the first
+  // covered scanline, including the $ff -> 0 wrap.
   val targetScanline = Mux(scanline === 261.U, 0.U(9.W), scanline + 1.U)
   val spriteHeight = Mux(control(5), 16.U(5.W), 8.U(5.W))
-  val spriteHits = Wire(Vec(64, Bool()))
-  val spriteRanks = Wire(Vec(65, UInt(7.W)))
-  spriteRanks(0) := 0.U
-  for (i <- 0 until 64) {
-    val top = Wire(UInt(8.W))
-    top := oam(i * 4) + 1.U
-    val delta = targetScanline -& top
-    spriteHits(i) := targetScanline < 240.U && delta < spriteHeight
-    spriteRanks(i + 1) := spriteRanks(i) + spriteHits(i)
+  when(io.enable && rendering && renderingLine && dot === 1.U) {
+    evaluatedCount := 0.U
+    evaluatedValid.foreach(_ := false.B)
+  }
+  val evaluatingSprite = rendering && renderingLine && dot >= 2.U && dot <= 65.U
+  val evaluatedOamIndex = (dot - 2.U)(5, 0)
+  val evaluatedOamBase = Cat(evaluatedOamIndex, 0.U(2.W))
+  val evaluatedTop = Wire(UInt(8.W))
+  evaluatedTop := oam(evaluatedOamBase) + 1.U
+  val evaluatedDelta = targetScanline -& evaluatedTop
+  val evaluatedHit = targetScanline < 240.U && evaluatedDelta < spriteHeight
+  when(io.enable && evaluatingSprite && evaluatedHit) {
+    when(evaluatedCount < 8.U) {
+      val slot = evaluatedCount(2, 0)
+      evaluatedValid(slot) := true.B
+      evaluatedTile(slot) := oam(evaluatedOamBase + 1.U)
+      evaluatedAttribute(slot) := oam(evaluatedOamBase + 2.U)
+      evaluatedX(slot) := oam(evaluatedOamBase + 3.U)
+      evaluatedRow(slot) := Mux(oam(evaluatedOamBase + 2.U)(7),
+          Mux(control(5), 15.U, 7.U) - evaluatedDelta(3, 0), evaluatedDelta(3, 0))
+      evaluatedIndex(slot) := evaluatedOamIndex
+    }.otherwise {
+      spriteOverflow := true.B
+    }
+    when(evaluatedCount < 9.U) { evaluatedCount := evaluatedCount + 1.U }
   }
 
   when(io.enable && rendering && renderingLine && dot === 257.U) {
     for (slot <- 0 until 8) {
-      spriteValid(slot) := false.B
+      spriteValid(slot) := evaluatedValid(slot)
+      spriteTile(slot) := evaluatedTile(slot)
+      spriteAttribute(slot) := evaluatedAttribute(slot)
+      spriteX(slot) := evaluatedX(slot)
+      spriteRow(slot) := evaluatedRow(slot)
+      spriteIndex(slot) := evaluatedIndex(slot)
       spritePatternLow(slot) := 0.U
       spritePatternHigh(slot) := 0.U
     }
-    for (i <- 0 until 64) {
-      when(spriteHits(i) && spriteRanks(i) < 8.U) {
-        val slot = spriteRanks(i)(2, 0)
-        val top = Wire(UInt(8.W))
-        top := oam(i * 4) + 1.U
-        val rawRow = (targetScanline -& top)(3, 0)
-        spriteValid(slot) := true.B
-        spriteTile(slot) := oam(i * 4 + 1)
-        spriteAttribute(slot) := oam(i * 4 + 2)
-        spriteX(slot) := oam(i * 4 + 3)
-        spriteRow(slot) := Mux(oam(i * 4 + 2)(7),
-          Mux(control(5), 15.U, 7.U) - rawRow, rawRow)
-        spriteIndex(slot) := i.U
-      }
-    }
-    when(spriteRanks(64) > 8.U) { spriteOverflow := true.B }
   }
 
   when(io.enable && spritePatternFetch && !cpuDataAccess) {

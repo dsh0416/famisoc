@@ -20,6 +20,16 @@ class SimulatorDesktopSpec extends AnyFlatSpec {
     assert(SimulatorBackend.quote("a'b $(touch nope)") == "'a'\"'\"'b $(touch nope)'")
     intercept[IllegalArgumentException](SimulatorBackend.wslPath("\\\\server\\share"))
   }
+  "Raw PPU frames" should "decode palette and emphasis without an intermediate RGB file" in {
+    val raw = Array.fill[Byte](256 * 240 * 2)(0)
+    raw(0) = 1
+    raw(1) = 1
+    val pixels = PpuFrameCapture.decodeRaw(raw)
+    assert(pixels.length == 256 * 240)
+    assert(pixels(0) == NesPalette(1, 4))
+    assert(pixels(1) == NesPalette(0, 0))
+    intercept[IllegalArgumentException](PpuFrameCapture.decodeRaw(Array.emptyByteArray))
+  }
   "ROM session" should "report unsupported files in the UI without opening an audio device" in {
     val directory = Paths.get("build/simulator-tests").toAbsolutePath
     Files.createDirectories(directory)
