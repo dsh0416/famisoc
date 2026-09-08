@@ -2,15 +2,43 @@ module ax4010_top (
   input  wire       clk_50,
   input  wire       reset_n,
   input  wire       key1_n,
-  output wire [3:0] led
+  output wire [3:0] led,
+  output wire [4:0] vga_r, vga_b,
+  output wire [5:0] vga_g,
+  output wire vga_hs, vga_vs,
+  output wire [12:0] sdram_addr,
+  output wire [1:0] sdram_ba,
+  output wire sdram_clk, sdram_cke, sdram_cs_n,
+  output wire sdram_ras_n, sdram_cas_n, sdram_we_n,
+  output wire [1:0] sdram_dqm,
+  inout wire [15:0] sdram_dq
 );
   wire master_clock;
   wire pll_locked;
-  wire reset_request = ~reset_n | ~pll_locked;
+  wire video_clock, video_read_clock, video_locked;
+  wire reset_request = ~reset_n | ~pll_locked | ~video_locked;
 
   ax4010_pll clock_generator (
     .inclk0 (clk_50), .areset (~reset_n), .c0 (master_clock), .locked (pll_locked)
   );
+
+  ax4010_video_pll video_clock_generator (
+    .inclk0(clk_50), .areset(~reset_n), .clock(video_clock),
+    .read_clock(video_read_clock), .locked(video_locked)
+  );
+  // Forward an inverted clock through the output DDR cell. SDRAM samples
+  // commands halfway between internal edges; read data has half a cycle to settle.
+  altddio_out #(.width(1), .intended_device_family("Cyclone IV E"),
+    .power_up_high("OFF"), .oe_reg("UNREGISTERED")) sdram_clock_output (
+    .outclock(video_clock), .outclocken(1'b1), .datain_h(1'b0), .datain_l(1'b1),
+    .dataout(sdram_clk), .oe(1'b1), .aclr(1'b0), .aset(1'b0),
+    .sclr(1'b0), .sset(1'b0), .oe_out()
+  );
+  reg [2:0] video_reset_pipe;
+  always @(posedge video_clock or posedge reset_request) begin
+    if (reset_request) video_reset_pipe <= 3'b111;
+    else video_reset_pipe <= {video_reset_pipe[1:0],1'b0};
+  end
 
   reg [2:0] reset_pipe;
   always @(posedge master_clock or posedge reset_request) begin
@@ -52,8 +80,8 @@ module ax4010_top (
 
   // The complete console core includes CPU/APU, OAM DMA, PPU register access,
   // NMI generation, background/sprite pipelines and pixel timing. External
-  // cartridge, controller and PPU memory buses remain unpopulated on this
-  // synthesis/clock smoke target.
+  // cartridge, controller and PPU memory buses remain unpopulated. The VGA
+  // framebuffer uses SDRAM separately from the PPU address space.
   FamiConsole console (
     .clock                    (master_clock),
     .reset                    (core_reset),
@@ -113,6 +141,22 @@ module ax4010_top (
     .io_pcm                   (pcm)
   );
 
+  wire video_memory_ready, video_frame_available, video_fault;
+  ax4010_video video (
+    .clock(video_clock), .read_clock(video_read_clock), .reset(video_reset_pipe[2]),
+    .core_clock(master_clock), .core_reset(core_reset),
+    .pixel_valid(pixel_valid), .pixel_frame_start(pixel_frame_start),
+    .pixel_frame_end(pixel_frame_end), .pixel_x(pixel_x), .pixel_y(pixel_y),
+    .pixel_color(pixel_color), .pixel_emphasis(pixel_emphasis),
+    .diagnostic_mode(diagnostic_mode),
+    .vga_r(vga_r), .vga_g(vga_g), .vga_b(vga_b), .vga_hs(vga_hs), .vga_vs(vga_vs),
+    .memory_ready(video_memory_ready), .frame_available(video_frame_available),
+    .video_fault(video_fault), .sdram_addr(sdram_addr), .sdram_ba(sdram_ba),
+    .sdram_cke(sdram_cke), .sdram_cs_n(sdram_cs_n),
+    .sdram_ras_n(sdram_ras_n), .sdram_cas_n(sdram_cas_n), .sdram_we_n(sdram_we_n),
+    .sdram_dqm(sdram_dqm), .sdram_dq(sdram_dq)
+  );
+
   // KEY1 folds CPU/APU/PPU observability onto LED3 so Quartus retains the
   // complete implementation for resource and timing validation.
   wire debug_activity = ^{cpu_pc, cpu_a, cpu_x, cpu_y, cpu_sp, cpu_status,
@@ -133,8 +177,8 @@ module ax4010_top (
     else heartbeat <= heartbeat + 1'b1;
   end
 
-  assign led[0] = pll_locked;
-  assign led[1] = ~core_reset;
+  assign led[0] = pll_locked & video_locked;
+  assign led[1] = video_memory_ready & video_frame_available;
   assign led[2] = heartbeat[23];
-  assign led[3] = diagnostic_mode & debug_activity;
+  assign led[3] = video_fault | (diagnostic_mode & debug_activity);
 endmodule
