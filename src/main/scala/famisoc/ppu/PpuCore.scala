@@ -63,7 +63,14 @@ class PpuCore extends Module {
   val spriteOverflow = RegInit(false.B)
   val ioLatch = RegInit(0.U(8.W))
   val oamAddress = RegInit(0.U(8.W))
-  val oam = RegInit(VecInit(Seq.fill(256)(0.U(8.W))))
+  val cpuRegister = io.cpu.address(2, 0)
+  // A synchronous read/write CPU port plus a streaming renderer read port lets
+  // Cyclone-class FPGAs place OAM in one true-dual-port block RAM.
+  val oam = SyncReadMem(256, UInt(8.W))
+  val cpuOamWrite = io.cpu.write && cpuRegister === 4.U
+  val cpuOamAddress = Mux(io.cpu.write && cpuRegister === 3.U, io.cpu.writeData, oamAddress)
+  val cpuOamData = oam.readWrite(cpuOamAddress, io.cpu.writeData,
+    !reset.asBool, cpuOamWrite)
 
   // 2C02 scrolling registers: current v, temporary t, fine X and write latch.
   val v = RegInit(0.U(15.W))
@@ -140,7 +147,6 @@ class PpuCore extends Module {
     7.U -> (patternAddress + 8.U)
   ))
 
-  val cpuRegister = io.cpu.address(2, 0)
   val cpuDataRead = io.cpu.read && cpuRegister === 7.U
   val cpuDataWrite = io.cpu.write && cpuRegister === 7.U
   val cpuDataAccess = cpuDataRead || cpuDataWrite
@@ -159,7 +165,7 @@ class PpuCore extends Module {
   val paletteRead = Cat(ioLatch(7, 6), palette(paletteIndex(cpuPpuAddress)))
   io.cpu.readData := MuxLookup(cpuRegister, ioLatch)(Seq(
     2.U -> status,
-    4.U -> oam(oamAddress),
+    4.U -> cpuOamData,
     7.U -> Mux(cpuPalette, paletteRead, readBuffer)
   ))
   io.cpu.readMask := "hff".U
@@ -177,7 +183,6 @@ class PpuCore extends Module {
       is(1.U) { mask := io.cpu.writeData }
       is(3.U) { oamAddress := io.cpu.writeData }
       is(4.U) {
-        oam(oamAddress) := io.cpu.writeData
         oamAddress := oamAddress + 1.U
       }
       is(5.U) {
@@ -211,7 +216,7 @@ class PpuCore extends Module {
         vblank := false.B
         secondWrite := false.B
       }
-      is(4.U) { ioLatch := oam(oamAddress) }
+      is(4.U) { ioLatch := cpuOamData }
       is(7.U) {
         ioLatch := Mux(cpuPalette, paletteRead, readBuffer)
         readBuffer := io.memory.readData
@@ -220,37 +225,58 @@ class PpuCore extends Module {
     }
   }
 
-  // Evaluate one OAM entry per dot into a second set of eight slots. This keeps
-  // the current scanline's sprites intact and avoids a 64-entry combinational
-  // scan on every simulator clock. The OAM Y byte is one less than the first
-  // covered scanline, including the $ff -> 0 wrap.
+  // Stream all 256 OAM bytes during dots 1-256. This keeps current-scanline
+  // sprites intact, matches the real PPU's byte-serial secondary-OAM pass and
+  // avoids both a 256-byte register file and its large asynchronous muxes. The
+  // OAM Y byte is one less than the first covered scanline, including wrap.
   val targetScanline = Mux(scanline === 261.U, 0.U(9.W), scanline + 1.U)
   val spriteHeight = Mux(control(5), 16.U(5.W), 8.U(5.W))
   when(io.enable && rendering && renderingLine && dot === 1.U) {
     evaluatedCount := 0.U
     evaluatedValid.foreach(_ := false.B)
   }
-  val evaluatingSprite = rendering && renderingLine && dot >= 2.U && dot <= 65.U
-  val evaluatedOamIndex = (dot - 2.U)(5, 0)
-  val evaluatedOamBase = Cat(evaluatedOamIndex, 0.U(2.W))
-  val evaluatedTop = Wire(UInt(8.W))
-  evaluatedTop := oam(evaluatedOamBase) + 1.U
-  val evaluatedDelta = targetScanline -& evaluatedTop
-  val evaluatedHit = targetScanline < 240.U && evaluatedDelta < spriteHeight
-  when(io.enable && evaluatingSprite && evaluatedHit) {
-    when(evaluatedCount < 8.U) {
-      val slot = evaluatedCount(2, 0)
-      evaluatedValid(slot) := true.B
-      evaluatedTile(slot) := oam(evaluatedOamBase + 1.U)
-      evaluatedAttribute(slot) := oam(evaluatedOamBase + 2.U)
-      evaluatedX(slot) := oam(evaluatedOamBase + 3.U)
-      evaluatedRow(slot) := Mux(oam(evaluatedOamBase + 2.U)(7),
-          Mux(control(5), 15.U, 7.U) - evaluatedDelta(3, 0), evaluatedDelta(3, 0))
-      evaluatedIndex(slot) := evaluatedOamIndex
-    }.otherwise {
-      spriteOverflow := true.B
+  val evaluationRead = io.enable && rendering && renderingLine && dot >= 1.U && dot <= 256.U
+  val evaluationAddress = (dot - 1.U)(7, 0)
+  val evaluationData = oam.read(evaluationAddress, evaluationRead)
+  val evaluationResponse = RegNext(evaluationRead, false.B)
+  val evaluationResponseAddress = RegEnable(evaluationAddress, evaluationRead)
+  val evaluationStore = RegInit(false.B)
+  val evaluationSlot = RegInit(0.U(3.W))
+  val evaluationDelta = RegInit(0.U(4.W))
+  when(evaluationResponse) {
+    switch(evaluationResponseAddress(1, 0)) {
+      is(0.U) {
+        val top = Wire(UInt(8.W))
+        top := evaluationData + 1.U
+        val delta = targetScanline -& top
+        val hit = targetScanline < 240.U && delta < spriteHeight
+        val store = hit && evaluatedCount < 8.U
+        evaluationStore := store
+        when(store) {
+          val slot = evaluatedCount(2, 0)
+          evaluationSlot := slot
+          evaluationDelta := delta(3, 0)
+          evaluatedValid(slot) := true.B
+          evaluatedIndex(slot) := evaluationResponseAddress(7, 2)
+        }
+        when(hit && evaluatedCount >= 8.U) { spriteOverflow := true.B }
+        when(hit && evaluatedCount < 9.U) { evaluatedCount := evaluatedCount + 1.U }
+      }
+      is(1.U) {
+        when(evaluationStore) { evaluatedTile(evaluationSlot) := evaluationData }
+      }
+      is(2.U) {
+        when(evaluationStore) {
+          evaluatedAttribute(evaluationSlot) := evaluationData
+          evaluatedRow(evaluationSlot) := Mux(evaluationData(7),
+            Mux(control(5), 15.U(4.W), 7.U(4.W)) - evaluationDelta,
+            evaluationDelta)
+        }
+      }
+      is(3.U) {
+        when(evaluationStore) { evaluatedX(evaluationSlot) := evaluationData }
+      }
     }
-    when(evaluatedCount < 9.U) { evaluatedCount := evaluatedCount + 1.U }
   }
 
   when(io.enable && rendering && renderingLine && dot === 257.U) {
@@ -267,8 +293,9 @@ class PpuCore extends Module {
   }
 
   when(io.enable && spritePatternFetch && !cpuDataAccess) {
-    when(spritePhase === 5.U) { spritePatternLow(spriteSlot) := io.memory.readData }
-    when(spritePhase === 7.U) { spritePatternHigh(spriteSlot) := io.memory.readData }
+    val pattern = Mux(spriteAttribute(spriteSlot)(6), Reverse(io.memory.readData), io.memory.readData)
+    when(spritePhase === 5.U) { spritePatternLow(spriteSlot) := pattern }
+    when(spritePhase === 7.U) { spritePatternHigh(spriteSlot) := pattern }
   }
 
   // Rendering updates are suppressed for the one edge on which the CPU owns
@@ -350,13 +377,19 @@ class PpuCore extends Module {
   val spritePixels = Wire(Vec(8, UInt(2.W)))
   val spriteCandidates = Wire(Vec(8, Bool()))
   for (i <- 0 until 8) {
-    val offset = pixelX - spriteX(i)
-    val bitIndex = Mux(spriteAttribute(i)(6), offset(2, 0), 7.U - offset(2, 0))
-    spritePixels(i) := Cat((spritePatternHigh(i) >> bitIndex)(0),
-      (spritePatternLow(i) >> bitIndex)(0))
-    val inRange = Cat(0.U(1.W), pixelX) >= Cat(0.U(1.W), spriteX(i)) &&
-      Cat(0.U(1.W), pixelX) < Cat(0.U(1.W), spriteX(i)) + 8.U
-    spriteCandidates(i) := spriteValid(i) && inRange && spritePixels(i) =/= 0.U
+    spritePixels(i) := Cat(spritePatternHigh(i)(7), spritePatternLow(i)(7))
+    spriteCandidates(i) := spriteValid(i) && spriteX(i) === 0.U && spritePixels(i) =/= 0.U
+  }
+  when(io.enable && visible) {
+    for (i <- 0 until 8) {
+      when(spriteValid(i)) {
+        when(spriteX(i) =/= 0.U) { spriteX(i) := spriteX(i) - 1.U }
+          .otherwise {
+            spritePatternLow(i) := Cat(spritePatternLow(i)(6, 0), 0.U(1.W))
+            spritePatternHigh(i) := Cat(spritePatternHigh(i)(6, 0), 0.U(1.W))
+          }
+      }
+    }
   }
   val selectedSpriteSlot = PriorityEncoder(spriteCandidates.asUInt)
   val selectedSpritePixel = spritePixels(selectedSpriteSlot)
