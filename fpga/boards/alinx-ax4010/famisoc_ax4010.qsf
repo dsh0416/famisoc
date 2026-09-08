@@ -6,6 +6,12 @@ set_global_assignment -name VERILOG_FILE ax4010_fir_rom.v
 set_global_assignment -name SYSTEMVERILOG_FILE ax4010_top.sv
 set_global_assignment -name VERILOG_MACRO "ENABLE_INITIAL_MEM_"
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/NtscTiming.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/CpuAlu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/Cpu6502.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/OamDma.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/memory_2048x8.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/CpuRam.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/CpuBus.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/apu/FrameCounter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/apu/LengthCounter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/apu/Envelope.sv
@@ -18,6 +24,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/apu/NonlinearM
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/apu/history_256x16.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/apu/Pcm48k.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/apu/ApuAudio.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/FamiSoC.sv
 set_global_assignment -name SDC_FILE famisoc_ax4010.sdc
 set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
 set_global_assignment -name NUM_PARALLEL_PROCESSORS 8

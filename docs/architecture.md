@@ -6,7 +6,7 @@
 [NESdev 时序表](https://www.nesdev.org/wiki/Clock_rate)，主时钟约为 21.477272 MHz，
 每个 CPU 周期包含 12 个主时钟，每个 PPU dot 包含 4 个主时钟。
 
-`FamiSoC` 当前集成时序、CPU 总线、RAM 和 APU。输入 `clock` 表示主时钟，`reset` 是高有效同步复位，
+`FamiSoC` 当前集成时序、2A03 CPU、OAM DMA、CPU 总线、RAM 和 APU。输入 `clock` 表示主时钟，`reset` 是高有效同步复位，
 板级复位的同步与时钟生成由未来板级封装负责。所有模块共用主时钟，使用 enable 推进状态。
 使能是在上升沿采样的单主时钟脉冲；复位期间使能为低。
 复位释放后的第 4、8、12…个上升沿推进 PPU，第 12、24…个上升沿推进 CPU/APU。
@@ -33,12 +33,13 @@ CPU 停顿不应停止 PPU 或 APU 的时间推进。卡带接口应保留逐周
 ## 里程碑
 
 1. 工程初始化：固定工具链，编译、elaboration、RTL 生成及基础时序仿真。
-2. APU 与总线（当前）：四声道、frame sequencer、状态/IRQ、非线性混音及 48 kHz PCM；
+2. APU 与总线：四声道、frame sequencer、状态/IRQ、非线性混音及 48 kHz PCM；
    已接入 CPU 总线、RAM 镜像和外设预留端口。详见 [APU](apu.md) 与 [总线](bus.md)。
-3. CPU：总线周期 trace，官方指令，再补中断、非官方指令及 DMA 仲裁。
+3. CPU（当前）：官方指令、IRQ/NMI/RESET、逐周期总线和 OAM DMA 仲裁；
+   非官方 opcode 除 KIL 外暂按 NOP 处理，后续再按测试 ROM 补齐。
 4. PPU 与 DMC：逐 dot 渲染、NMI 边界，随后接入 DMC 播放和 DMA。
 5. 整合：NROM 卡带、RAM、手柄，运行测试 ROM 并与参考逐周期 trace 对照。
-6. FPGA：选择开发板，加入约束与综合，验证实际输出并扩展 mapper。
+6. FPGA：AX4010 已有完整 CPU/APU 综合工程；后续连接实际视频/音频输出并扩展 mapper。
 
 仓库不附带游戏 ROM。当前验证包括时钟、总线译码与 APU 集成、APU 定向周期测试、PCM 采样率与频带检查，
 尚未运行完整 APU 测试 ROM 或对照真实板卡录音，不代表整机兼容性已经通过。

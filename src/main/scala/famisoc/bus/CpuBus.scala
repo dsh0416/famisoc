@@ -28,7 +28,7 @@ class DevicePort extends Bundle {
   val readMask = Input(UInt(8.W))
 }
 
-/** Initial NTSC CPU address map; no CPU execution, mapper or DMA arbitration. */
+/** NTSC CPU address router. CPU execution and DMA arbitration live above it. */
 class CpuBus extends Module {
   val io = IO(new Bundle {
     val cpuEnable = Input(Bool())

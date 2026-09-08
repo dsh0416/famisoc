@@ -8,7 +8,7 @@ class ElaborationSpec extends AnyFlatSpec with Matchers {
   "FamiSoC" should "elaborate the bus, RAM and APU with peripheral interfaces" in {
     val chirrtl = ChiselStage.emitCHIRRTL(new FamiSoC)
     chirrtl should include("module FamiSoC")
-    Seq("cpuEnable", "ppuEnable", "apuEnable", "CpuBus", "ApuAudio", "cartridge", "pcmValid").foreach { port =>
+    Seq("cpuEnable", "ppuEnable", "apuEnable", "Cpu6502", "CpuAlu", "OamDma", "CpuBus", "ApuAudio", "cartridge", "pcmValid").foreach { port =>
       chirrtl should include(port)
     }
   }

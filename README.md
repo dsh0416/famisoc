@@ -6,10 +6,11 @@
 目前已实现独立 NTSC APU：Pulse 1/2、Triangle、Noise、frame counter、状态/IRQ，
 以及 `$4011` DAC 电平。Chisel 内完成非线性混音、抗混叠重采样和 48 kHz / 16-bit 单声道 PCM 输出。
 可用带周期时间戳的寄存器访问驱动，无需 CPU 指令执行。
-`FamiSoC` 已集成 CPU 地址总线、2 KiB 同步 RAM/镜像和完整 APU 音频链路；
-CPU 请求由外部驱动，PPU、手柄和卡带提供预留端口。详见 [总线接口](docs/bus.md)。
+`FamiSoC` 已集成逐周期 2A03 CPU、ALU、OAM DMA 仲裁、CPU 地址总线、
+2 KiB 同步 RAM/镜像和完整 APU 音频链路；PPU、手柄和卡带提供预留端口。
+CPU 实现见 [CPU 文档](docs/cpu.md)，总线接口见 [总线文档](docs/bus.md)。
 总线在每个 CPU 周期中段锁存请求，为 Block RAM 同步读取留出时间，周期末完成访问。
-**CPU 指令执行、PPU、DMC 播放/DMA、手柄和卡带尚未实现，不能运行游戏。**
+**PPU、DMC 播放/DMA、手柄和卡带尚未实现，仍不能运行完整游戏。**
 
 ## 工具链
 
@@ -61,6 +62,7 @@ Maven 版本范围也可能包含预发布版本：当前库锁解析到 ScalaTe
 | `mise run sim:timing` | Scala / ChiselSim 验证时钟使能及复位 |
 | `mise run sim:apu` | Scala / ChiselSim 验证声道/帧时序、PCM，生成 WAV 和 DAC trace |
 | `mise run sim:bus` | 验证 CPU 译码、RAM 镜像、open bus 与 SoC/APU 集成 |
+| `mise run sim:cpu` | 逐指令验证全部 151 个官方 opcode（9664 组离线向量及边界用例）、ALU、栈和 OAM DMA |
 | `mise run sim` | 运行全部 RTL 验证 |
 | `mise run audio` | 单独渲染 1 秒 APU WAV 示例 |
 
@@ -84,6 +86,7 @@ PCM 使用同步系数 ROM 和循环历史 RAM。生成的 `filelist.f` 包含 R
 ```text
 src/main/scala/famisoc/   Chisel 硬件和 RTL 生成入口
 src/main/scala/famisoc/apu/ 独立 APU 与 PCM 链路
+src/main/scala/famisoc/cpu/ 2A03 CPU、ALU 和 OAM DMA
 src/main/scala/famisoc/bus/ CPU 总线契约、地址译码、RAM 和 open bus
 src/test/scala/famisoc/   Scala elaboration 和滤波表测试
 src/sim/scala/famisoc/sim/ ChiselSim 时序测试、PCM 验证、CSV 回放和 WAV 写入
@@ -92,4 +95,4 @@ docs/architecture.md     时序约定、实现范围与后续步骤
 generated/               生成产物（不提交）
 ```
 
-尚未选择 FPGA 板卡；PLL、引脚约束、视频/音频物理接口和综合流程将在确定板卡后加入。
+`fpga/boards/alinx-ax4010` 提供 Cyclone IV E 板级封装、PLL、约束和 Quartus 工程。

@@ -74,7 +74,7 @@ NTSC 周期表以 CPU 周期计，不再额外乘 2。写模式或周期不会�
 - `$4015` disable 最终清空长度计数器；不会把 Triangle DAC 清零。
 - status read 清除 frame IRQ；若与新的 IRQ 设置事件重合，设置事件优先；inhibit 写入优先清除。
 
-以上是当前 CPU 边沿级模型。未来集成 CPU 后仍需用真实总线 trace 和测试 ROM 校准
+以上是当前 CPU 边沿级模型。接入现有 CPU 后仍需用真实总线 trace 和测试 ROM 校准
 半周期访问、复位及 IRQ 边界；当前并不宣称通过所有 2A03 硬件兼容性测试。
 
 ## 混音与 PCM

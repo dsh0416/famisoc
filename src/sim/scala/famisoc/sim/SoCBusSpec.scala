@@ -3,10 +3,10 @@ package famisoc.sim
 import chisel3._
 import chisel3.util.Cat
 import chisel3.simulator.scalatest.ChiselSim
-import famisoc.FamiSoC
+import famisoc.BusSoC
 import org.scalatest.flatspec.AnyFlatSpec
 
-class SoCHarness extends FamiSoC {
+class SoCHarness extends BusSoC {
   val capture = IO(new CapturePort)
   val recorder = Module(new SampleCapture)
   recorder.io.cpuEnable := io.cpuEnable

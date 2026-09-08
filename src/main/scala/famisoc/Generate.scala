@@ -11,6 +11,11 @@ object Generate extends App {
     firtoolOpts = Array("-disable-all-randomization", "-strip-debug-info")
   )
   ChiselStage.emitSystemVerilogFile(
+    new BusSoC,
+    args = Array("--target-dir", "generated/bus-soc"),
+    firtoolOpts = Array("-disable-all-randomization", "-strip-debug-info")
+  )
+  ChiselStage.emitSystemVerilogFile(
     new apu.ApuCore,
     args = Array("--target-dir", "generated/apu-core"),
     firtoolOpts = Array("-disable-all-randomization", "-strip-debug-info")
@@ -27,7 +32,7 @@ object Generate extends App {
   )
   // Disabling randomization also removes firtool's default memory-init macro.
   // Explicit ROM initialization must remain enabled, including for FPGA synthesis.
-  for (directory <- Seq("generated", "generated/apu", "generated/pcm")) {
+  for (directory <- Seq("generated", "generated/bus-soc", "generated/apu", "generated/pcm")) {
     val filelist = Paths.get(directory, "filelist.f")
     val contents = "+define+ENABLE_INITIAL_MEM_\n" + Files.readString(filelist)
     Files.writeString(filelist, contents, StandardCharsets.UTF_8)

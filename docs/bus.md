@@ -1,7 +1,7 @@
 # CPU 总线与 APU 集成
 
-`FamiSoC` 现在连接 `NtscTiming → CpuBus + ApuAudio`。Scala 测试程序通过
-`io.cpu` 充当总线主设备，尚未接入 6502 指令执行。`ApuAudio` 包含现有 APU、
+`FamiSoC` 现在连接 `NtscTiming → Cpu6502/OamDma → CpuBus → ApuAudio`。
+`BusSoC` 保留 `io.cpu` 外部主设备，供总线测试和 APU 寄存器 trace 使用。`ApuAudio` 包含现有 APU、
 非线性混音和 48 kHz PCM；独立入口 `ApuSynth` 也使用同一模块。
 
 ## 请求与完成时序
@@ -42,8 +42,8 @@ CPU 仅在 `accept` 且**先前提交的是读操作**时采样 `readData`；此
 上升沿以该信号使能副作用，不能再假设它们会持续整整 12 个主时钟。
 
 `cpuEnable`/`apuEnable` 和 `ppuEnable` 不依赖 `valid`。CPU 暂无请求时 APU、
-frame counter 和 PCM 继续运行。将来的 DMA 仲裁应决定哪个主设备占用这些总线周期，
-不能通过停止公共时钟或 APU enable 实现 CPU 停顿。
+frame counter 和 PCM 继续运行。OAM DMA 仲裁决定 CPU 或 DMA 哪个主设备占用总线周期；
+DMA 期间 CPU 状态冻结，公共时钟、PPU enable 和 APU enable 不停顿。
 
 ## 地址译码
 
@@ -74,8 +74,9 @@ PPU 端口把镜像地址规范到 `$2000 | (address & 7)`。手柄和卡带端�
 读数据按位提供驱动掩码，未连接设备必须将两个输入都接零；即使未选设备意外提供
 非零响应，路由器也不会采纳。PPU 自身的 I/O latch 和寄存器副作用属于未来 PPU 实现。
 
-`oamDmaWrite` 仅表示 `$4014` 写入事件，同边沿的 `oamDmaPage` 是页号。
-尚无 DMA 搬运、CPU 停顿或 pending 队列；集成 DMA 控制器时需在该边沿锁存请求。
+`oamDmaWrite` 表示 `$4014` 写入事件，同边沿的 `oamDmaPage` 是页号。
+`FamiSoC` 中的 `OamDma` 锁存该请求，完成一个 halt 周期、必要的奇偶对齐周期，随后交替执行
+256 次源页读取和 `$2004` 写入，总计停顿 CPU 513 或 514 个周期。
 卡带端口当前只响应 `$4020` 以上，尚不支持卡带监听其他地址、扩展低地址映射、
 bus conflict 或 mapper IRQ。顶层 `irq` 当前只来自 APU。
 
