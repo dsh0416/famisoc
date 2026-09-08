@@ -32,6 +32,12 @@ CPU 停顿不应停止 PPU 或 APU 的时间推进。卡带接口应保留逐周
 
 ## 里程碑
 
+交互模拟器使用独立的 `NativeConsole` 顶层：每个仿真时钟推进一个 PPU dot，每三个 dot 推进 CPU/APU，沿用快速 harness 的内存语义。
+Zig 通过 C ABI 批量推进 Verilator 共享库，负责 ROM 校验、会话线程、调色板转换、PCM 与 SDL3 窗口；ROM 初始化端口允许换 ROM 时复用同一模型产物。
+完整帧与音频留在有界内存缓冲中，Scala/ChiselSim 仅用于硬件回归、离线工具和差分参考。
+调试窗口使用模型线程上的只读快照接口，串行读取 PPU 地址空间；PPU 调色板检查端口只在原生顶层启用，默认 FPGA/回归顶层不增加此端口。
+桌面入口、依赖与基准见 [原生 simulator](simulator-video.md)。
+
 1. 工程初始化：固定工具链，编译、elaboration、RTL 生成及基础时序仿真。
 2. APU 与总线：四声道、frame sequencer、状态/IRQ、非线性混音及 48 kHz PCM；
    已接入 CPU 总线、RAM 镜像和外设预留端口。详见 [APU](apu.md) 与 [总线](bus.md)。

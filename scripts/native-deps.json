@@ -1,0 +1,23 @@
+{
+  "verilator": {
+    "version": "5.052",
+    "url": "https://codeload.github.com/verilator/verilator/tar.gz/refs/tags/v5.052",
+    "sha256": "8c8d2e11e6ad32f641dd250742a94195ddecb912e2e2dabe2f42ddbbb99c1092",
+    "archive": "verilator.tar.gz",
+    "directory": "verilator-5.052"
+  },
+  "sdl": {
+    "version": "3.4.16",
+    "url": "https://github.com/libsdl-org/SDL/releases/download/release-3.4.16/SDL3-3.4.16.tar.gz",
+    "sha256": "7322236cd12090c3eb40b9728be4d49c76f66ad17d04369584d4ecad5cf77c68",
+    "archive": "sdl3-3.4.16.tar.gz",
+    "directory": "SDL3-3.4.16"
+  },
+  "winflex": {
+    "version": "2.5.25",
+    "url": "https://github.com/lexxmark/winflexbison/releases/download/v2.5.25/win_flex_bison-2.5.25.zip",
+    "sha256": "8d324b62be33604b2c45ad1dd34ab93d722534448f55a16ca7292de32b6ac135",
+    "archive": "winflex.zip",
+    "directory": "winflex"
+  }
+}

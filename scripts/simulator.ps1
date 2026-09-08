@@ -14,13 +14,8 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 if ($RomPath) { $resolvedRom = (Resolve-Path -LiteralPath $RomPath).Path }
 Push-Location $projectRoot
 try {
-    Write-Host 'Preparing simulator...'
-    $compileOutput = & sbt 'Sim/compile' 'export Sim/fullClasspath' 2>&1
-    if ($LASTEXITCODE -ne 0) { $compileOutput | ForEach-Object { Write-Host $_ }; throw 'Simulator compilation failed' }
-    $classPath = (Get-Content -LiteralPath 'target/streams/sim/fullClasspath/_global/streams/export' -Raw).Trim()
-    $javaArguments = @('-cp', $classPath, 'famisoc.sim.Simulator', '--seconds', $Seconds.ToString([Globalization.CultureInfo]::InvariantCulture), '--scale', "$Scale", '--verilator-threads', "$VerilatorThreads")
-    if ($RomPath) { $javaArguments += @('--rom', $resolvedRom) }
-    if ($ExitWhenDone) { $javaArguments += '--exit-when-done' }
-    & java @javaArguments
-    if ($LASTEXITCODE -ne 0) { throw "Simulator failed with exit code $LASTEXITCODE" }
+    $arguments = @('--seconds', $Seconds.ToString([Globalization.CultureInfo]::InvariantCulture), '--scale', "$Scale", '--verilator-threads', "$VerilatorThreads")
+    if ($RomPath) { $arguments += @('--rom', $resolvedRom) }
+    if ($ExitWhenDone) { $arguments += '--exit-when-done' }
+    & "$PSScriptRoot/native.ps1" -Action run -VerilatorThreads $VerilatorThreads -SimulatorArgs $arguments
 } finally { Pop-Location }

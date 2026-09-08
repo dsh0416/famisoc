@@ -1,124 +1,102 @@
-# Simulator framebuffer 与窗口
+# 原生 Simulator
 
-默认入口现在是 ROM simulator：**加载 `.nes` → 执行 CPU/APU/PPU RTL → 显示完整 PPU 帧并自动播放 APU 输出**。
-没有 WAV 加载入口，也不需要手动运行音频渲染命令。
-画面来自真实 PPU 背景/精灵取数和 CHR ROM/CIRAM，不是从 ROM 伪造的截图。
+交互 simulator 使用 **Zig + SDL3 + Verilator**：ROM 在运行时加载，CPU/APU/PPU 仍执行 Chisel 生成的 RTL。
+Windows 从 RTL 生成、C++ 模型编译到窗口与音频播放全部原生运行，不依赖 WSL 或后台 JVM。
+Scala/ChiselSim 硬件回归及离线 `RomAudio` 工具保留；它们的依赖与原生桌面运行时分开。
 
-## 启动
+## 安装与启动
 
-Windows PowerShell 7，在仓库目录执行：
+`mise install --locked` 安装锁定的 Zig 0.16、CMake、Python、JDK、Scala 和 sbt。
+Windows 另需 PowerShell 7、Visual Studio C++ Build Tools（或 Visual Studio 的 C++ 桌面开发工作负载）及 Windows SDK。
+Ubuntu 原生构建另需 PowerShell 7、C++ 编译器、make、flex、bison、libfl-dev、pkg-config、libgtk-3-dev，以及 SDL 的 X11/Wayland 和音频开发包，完整包列表见 CI。
 
 ```text
+mise run native:prepare
 mise run simulator
 ```
 
-打开 256×240、默认 3 倍大小的 simulator 窗口。
-点击 **OPEN ROM** 或按 **O** 选择 ROM，也可将 `.nes` 文件拖入窗口。
-**R / RESTART** 从复位重新运行当前 ROM，**S / STOP** 停止渲染或音频播放，
-Escape 或关闭按钮退出。换 ROM 会取消旧任务，不会让两个 APU 音频同时播放。
+准备任务从 `scripts/native-deps.json` 下载并验证固定 SHA-256 的 Verilator 5.052、SDL3 3.4.16 和 Windows flex/bison。
+缓存位于 `build/native/windows-x64` 或 `build/native/linux-x64`，下载归档可跨平台共享。
+Linux 的 Zig 编译缓存位于 `$XDG_CACHE_HOME/famisoc`（默认 `~/.cache/famisoc`），避免挂载 Windows 文件系统的重命名限制；仍按项目与平台隔离。
+首次编译 Verilator 较慢；后续复用工具和模型构建缓存。`mise run tools:update` 同时更新 Zig/CMake/Python 工具锁；原生库升级需显式修改依赖清单与校验值并重新验证。
 
-Windows 直接加载文件（PowerShell 7，支持空格和网络盘）：
+Windows 加载带空格、Unicode 或网络盘路径的 ROM：
 
 ```powershell
 pwsh -File scripts/simulator.ps1 -RomPath 'Z:\nes\Donkey Kong (Japan).nes'
+pwsh -File scripts/simulator.ps1 -RomPath 'build/roms/test.nes' -Seconds 1 -ExitWhenDone
 ```
 
-Windows 窗口/OpenAL 留在本机，后台自动用已有 WSL + mise/JDK/Verilator 环境运行 RTL。
-选中的 ROM 会复制到忽略的 `build/simulator/rom-*/game.nes`，解决 WSL 无法直接读取 `Z:` 的问题；
-原 ROM 不修改。工作目录必须位于 WSL 可访问的本地磁盘。
-Linux 桌面则直接启动本机子 JVM。后台直接复用编译后的类与依赖，不启动第二个 sbt。
-停止/换 ROM/关闭窗口通过独立任务取消文件终止该仿真 JVM 及其子进程。
+已构建的程序位于 `build/native/<platform>/app/bin/famisoc[.exe]`，可直接运行。
+它不启动 sbt、Java、Verilator 或 WSL；这些工具只在构建时使用。保留同目录模型动态库和 SDL3 运行库。
+Linux 构建产物使用本地依赖安装前缀的 rpath；移动整个构建目录后需重建，不是独立发行包。
 
-**默认是持续实时会话**：RTL 每完成一帧就立即发布视频及这帧期间产生的 PCM，不再等待整段预渲染。
-`-Seconds 0`（默认）持续运行到停止、换 ROM 或关窗；可用 `-Seconds 1` 设置自动停止的模拟时间上限，最大 120 秒。
-若仿真快于真机，worker 会按模拟时间节流到最多 1×；若慢于 1×，不会跳过周期或帧，音频队列耗尽后会等待下一块。
-PPU 以每像素 9-bit（6-bit 调色板索引 + 3-bit emphasis）的原始帧跨进程传输，桌面端读取后直接转换；
-不再通过逐行仿真控制口读取，也不生成中间 RGB 文件。帧/音频临时块在读取后删除，日志和 APU trace 保存在对应任务目录中。
-快速路径按一个 PPU dot 一个仿真时钟、每三个 dot 推进一次 CPU/APU；严格主时钟路径的限制见 [ROM 音频说明](rom-audio.md)。
+## 菜单与操作
 
-交互入口默认使用 clock-compressed harness：CPU、OAM DMA、APU 声道、PPU 和非线性混音器仍是生产 RTL，
-每个 PPU dot 运行一个 Verilator 时钟、每三个 dot 推进一次 CPU/APU；FPGA 用同步 RAM/prepare-accept 间隔由保持同一地址映射的
-仿真异步 RAM 代替，最终 48 kHz box filter 与 DC blocker 在 host 端完成。严格时序/FPGA PCM FIR
-回归仍使用 `RomAudioHarness`，因此快速交互路径不会取代精确验证路径。
+- **File → Open ROM** / **O**：系统文件选择器；也可拖入 `.nes`。
+- **Run → Restart** / **R**：销毁旧模型并从复位重载 ROM，无需编译。
+- **Run → Stop** / **S**：取消工作线程并清空音频。
+- **View → Screenshot** / **F12**：保存 256×240 PNG，默认 `famisoc.png`；`--screenshot path.png` 可指定路径。
+- **View → Regs / VRAM** / **F1**：打开或关闭独立寄存器与 VRAM 调试窗口。窗口内按 **1** 看两张图案表的 2-bit 灰度像素，按 **2** 看按当前调色板、属性表与镜像方式还原的四张名称表；也可点击视图标题切换。
+- **File → Exit** / **Escape** / 关闭窗口：停止会话并释放资源。
 
-Verilator 模型线程数也已接入。默认值仍为 1；
-可在模型变大后重新基准：
+菜单有独立坐标与绘制层，状态显示在菜单栏。游戏 framebuffer 始终是 256×240，不写入按钮、状态文字或错误提示。
+菜单下方视口以实际渲染像素计算，整数倍最近邻放大、等比缩小、居中黑边；截图只包含游戏像素。
+初始化或模型错误会明确报错；CPU jam 后窗口仍可停止、重新选择 ROM 或退出。
 
-```powershell
-pwsh -File scripts/simulator.ps1 -RomPath 'Z:\nes\Donkey Kong (Japan).nes' -VerilatorThreads 4
-```
+调试窗口显示 PC、A/X/Y、SP、P、当前 opcode、CPU 周期及 NMI 计数，以及 PPU 的 CTRL/MASK/STATUS、V 地址、scanline/dot 和调色板。
+名称表视图展示 VRAM 内容，不应用滚动或叠加 sprite；图案表同时展示 `$0000` 与 `$1000` 两个 pattern bank。
+运行中最多每 200 ms 由模型线程读取一份一致快照，读取不推进时钟，也不触发 `$2002/$2007` 等寄存器副作用。
+关闭窗口后不再请求周期采集；会话结束时保留最终快照。关闭调试窗口不会停止游戏，切换 ROM 会清除旧快照。
 
-Scala 入口对应参数为 `--verilator-threads 1..8`。Verilator C++ 构建本身仍使用全部可用并行度；
-该参数控制的是生成模型的 `--threads`，两者不是同一个开关。
+默认持续运行，`--seconds 0` 不设上限；有限时长范围为 `(0,120]`。
+`--scale` 为 1..8，默认 3；`--verilator-threads` 为 1..8，默认 1。
+线程数属于模型构建配置，PowerShell launcher 的 `-VerilatorThreads` 会构建对应模型；直接执行二进制时参数必须与已构建模型一致。
+手柄、DMC 和 mapper 支持范围不因宿主迁移而扩展。
 
-窗口可拖动调整大小：大于原生尺寸时采用整数倍最近邻缩放并居中留黑边；
-小于原生尺寸时等比缩小。显示按方形像素处理，暂不模拟 CRT 像素比例或 overscan。
-高 DPI 环境使用 GLFW 的实际 framebuffer 像素尺寸，不把窗口逻辑尺寸当成像素。
+## 数据路径
 
-仅测试显示时，可显式使用 `--video-test`；这不是默认 ROM simulator：
+`NativeConsole` 保留快速 harness 的每 PPU dot 一个时钟、每三个 dot 一个 CPU/APU 周期以及仿真异步 RAM 语义。
+ROM 大小与镜像方式为运行时配置，PRG/CHR 通过复位期间的初始化端口写入。
+严格主时钟和 FPGA FIR 回归仍走原有 harness。
 
-```powershell
-sbt 'Sim/runMain famisoc.sim.Simulator --video-test --scale 2 --frames 120 --screenshot generated/video/display.png'
-```
+Zig 工作线程通过薄 C ABI 调用 Verilator 模型，每次最多推进 4096 dots，并在完整帧结束处返回。
+模型输出原始 9-bit 调色板/emphasis 像素与 box-filter sum/count；Zig 完成调色板转换、90 Hz DC blocker 和 16-bit PCM 量化。
+C++ 捕获与旧 RTL 写文件模块相同的上升沿前信号。动态库边界不交换 C++ 对象、异常或分配器所有权。
 
-截图读取本窗口的 OpenGL backbuffer，不截取桌面或其他应用。
-`--frames` 是测试图案提交次数，不是 RTL 周期/帧计数；测试动画也不是 NES 时序源。
+视频通过有锁的最新完整帧缓冲交给 SDL3 主线程。AudioStream 输入为 48 kHz/16-bit/mono，播放增益保持 0.5；SDL3 负责适配实际设备格式。
+音频有界积压并施加背压；队列欠载后重新预缓冲，设备停滞会失败，不无限等待。
+高于实时速度时按模拟 dot 时间节流；低于实时速度时不跳过 CPU/APU 周期或音频样本。
+默认不写帧文件或 trace，只有显式 `--capture prefix` 差分诊断才输出原始数据。
 
-依赖为 LWJGL 的 GLFW / OpenGL 模块（沿用 3.4.0 锁版本），支持已配置的
-Windows x64 / Linux x64。窗口需要可用的图形桌面及 OpenGL 2.1 或更高的兼容上下文；
-WSL 需要 WSLg。初始化失败会明确报错，不会静默降级为空窗口。
-Sim 的 `run` / `runMain` 使用独立 JVM，让 GLFW 在该 JVM 的主线程运行，
-同时隔离原生库生命周期；无窗口测试不因此 fork。
-
-## PPU framebuffer 接口
-
-`FrameBuffer` 是纯 Scala 的 host-side 双缓冲，默认 256×240。
-生产者在左上原点坐标写 `0xRRGGBB`，每帧开始清屏，完成后显式发布：
-
-```scala
-val frames = new FrameBuffer()
-frames.beginFrame()
-frames.writePixel(x, y, rgb)        // 或 writeRow(y, rgbScanline)
-// 收齐一帧像素后：
-frames.endFrame()
-```
-
-同一个生产者负责帧生命周期；可以在仿真工作线程使用以上接口。
-窗口线程创建 `new SimulatorWindow(frames, title)` 并循环调用 `draw()`，
-最后在该线程 `close()`。OpenGL/GLFW 不得由仿真工作线程调用。
-
-窗口只读取已发布的完整帧，RGBA8 上传使用可复用 direct buffer，
-帧序号未变化则不重新上传纹理。新帧覆盖旧的待显示帧，队列不会无限增长；
-这个策略只影响显示，**不能跳过 CPU/APU 周期或跳过音频样本**；交互 harness 只压缩其间空闲的
-NTSC master-clock 边沿，严格时序回归仍逐 master clock 执行。
-即使生产者不再产生帧，窗口仍轮询事件，可以关闭；缩放/重绘也不依赖新帧到达。
-
-ROM 任务从真实 RTL 的 `valid/x/y/color/emphasis/frameStart/frameEnd` 逐帧捕获完整画面，
-通过固定 NES 调色板转换为 RGB 后才发布到 `FrameBuffer`。窗口不会看到正在写入的半帧。
-像素路径会合成背景与每扫描线 OAM 顺序最前的 8 个精灵，支持 8×8/8×16、水平/垂直翻转、背景优先级、左侧裁剪，以及 sprite-zero-hit/overflow 状态。
-颜色转换和桌面依赖仍只在 Test/Sim 范围；生产硬件新增的是调色板索引像素接口，尚未修改 FPGA 引脚或 Quartus 工程。
-
-## 验证
+## 测试与性能
 
 ```text
-mise run sim:video
+mise run native:test
 mise run video:device
+mise run audio:device
+mise run native:reference
+mise run native:compare
+mise run native:bench
 ```
 
-- `sim:video`：无窗口回归，检查通道顺序、原点、帧发布、清屏、错误输入、
-  生产者/显示线程之间不读到半帧、PPU 寄存器/NMI、背景/精灵光栅，以及缩放/黑边/最小化尺寸。由 `mise run sim` 纳入 CI。
-- `video:device`：需要 GPU/桌面，真实创建窗口，从 GL 读回 PNG 并检查 RGB、上下方向、
-  棋盘像素、帧更新和黑边，再检查调整大小及关闭/重建。输出在 `generated/video/`。
-  不在无显示设备的 CI 自动执行。
+`native:test` 先执行最小 Verilator → 动态库 → Zig 冒烟，再检查 ROM/CLI、PCM、调色板、视口及模型会话生命周期。
+`native:reference` 通过旧 ChiselSim 快速 harness 生成原创音频/背景图案 ROM 的参考值；仍需该测试后端的 Linux 工具环境。
+`native:compare` 比较两种 PRG 大小、两种 CIRAM 镜像的每张完整帧、原始像素快照、PCM、APU 写入顺序与 CPU 寄存器/周期/NMI/帧状态。
+没有游戏 ROM 被提交到仓库。
 
-本机 Windows / RTX 4090 已通过真实窗口读回检查。实时 worker 的有限时长冒烟测试确认在进程结束前
-连续发布 `FRAME`/`AUDIO` 块。以 Donkey Kong NROM、WSL Verilator 单线程的 0.1 秒短基准计，
-逐帧控制口读取版本约为 0.019×，流式 PPU/PCM 输出和逐 dot OAM 评估后稳定帧约为 0.15×；
-绝对速度会随 CPU、文件系统和 Verilator 版本变化。4-thread 模型在该规模下约为 0.088×，因此默认仍为单线程。
-设置环境变量 `FAMISOC_PROFILE=1` 会输出每帧的 RTL、PCM、frame 和 trace 分段耗时；
-Windows launcher 会把该设置转发给 WSL worker。
-另外已验证真实 WSL 仿真子进程在编译阶段取消、退出，并继续接受下一次 ROM 请求。
-CLI/输入拒绝、路径引用、framebuffer、PPU 光栅和 ROM 格式无设备测试通过。
-参考：[GLFW 窗口与 framebuffer 尺寸](https://www.glfw.org/docs/latest/window.html)、
-[LWJGL 窗口入门](https://www.lwjgl.org/guide)、
-[Verilator multithreading](https://verilator.org/guide/latest/verilating.html#multithreading)。
+`video:device` 使用真实 SDL3 renderer 读回验证颜色、原点、棋盘最近邻、黑边、重绘、调整大小、菜单及关闭重开，另写 `native-video-smoke.png`。
+单独图案模式可直接执行 `famisoc --video-test --frames 120 --screenshot display.png`。
+
+基准默认采用原创背景渲染 ROM、ReleaseFast、单模型线程、关闭 trace，预热 2 秒模拟时间后测量 10 秒，重复三次。
+
+```powershell
+pwsh -File scripts/native-benchmark.ps1 -SkipBuild
+pwsh -File scripts/native-benchmark.ps1 -SkipBuild -Desktop
+```
+
+报告包括工具/CPU/ROM CRC、模拟时间、墙钟时间、实时倍率、模型/PCM/帧处理时间、帧耗时分位数及音频欠载。
+构建与 ROM 初始化时间单独报告，不计入稳定模拟吞吐；桌面基准包含节流和音频背压。
+旧文件流工作线程只作为 `LegacySimulatorBenchmark` 性能参考保留，已经不再连接桌面入口。
+本轮交付迁移与可复现测量；1× 实时性能仍需要依据实测瓶颈推进后续优化。
+本机三次实测、旧路径对照及待人工验收项见 [2026-09-08 基准报告](native-benchmark-2026-09-08.md)。

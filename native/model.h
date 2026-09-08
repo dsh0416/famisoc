@@ -1,0 +1,53 @@
+#pragma once
+#include <stdint.h>
+#if defined(_WIN32)
+# ifdef FAMISOC_EXPORTS
+#  define API __declspec(dllexport)
+# else
+#  define API __declspec(dllimport)
+# endif
+#else
+# define API __attribute__((visibility("default")))
+#endif
+#ifdef __cplusplus
+extern "C" {
+#endif
+#define FAMISOC_ABI 1
+#define FAMISOC_PIXELS 61440
+#define FAMISOC_BATCH_DOTS 4096
+typedef struct FamiModel FamiModel;
+typedef struct { uint64_t cycle; uint16_t address; uint8_t data; uint8_t reserved[5]; } FamiEvent;
+typedef struct {
+    uint64_t cpu_cycles, cpu_state; /* packed opcode, P, SP, Y, X, A (low byte) */
+    uint32_t dots, frames, nmis, sample_count, event_count;
+    uint16_t pc;
+    uint8_t frame_complete, jammed;
+    uint32_t samples[64];
+    FamiEvent events[2048];
+} FamiBatch;
+typedef struct {
+    uint64_t cpu_cycles, cpu_state, ppu_state;
+    uint32_t frames, nmis;
+    uint16_t pc;
+    uint8_t jammed, vertical;
+    uint8_t vram[16384];
+} FamiSnapshot;
+/* A handle belongs to one worker. All output memory belongs to the caller.
+ * Return 0 on success. No exception may cross the ABI. */
+API uint32_t fami_abi(void);
+API uint32_t fami_threads(void);
+API FamiModel* fami_create(void);
+API void fami_destroy(FamiModel*);
+API int fami_load(FamiModel*, const uint8_t* prg, uint32_t prg_size, const uint8_t* chr, uint32_t vertical);
+API int fami_reset(FamiModel*);
+/* Advances <=4096 dots, stopping on frame completion, jam or requested budget.
+ * Capture uses pre-rising-edge signals, matching the former RTL file writers. */
+API int fami_run(FamiModel*, uint32_t dots, uint16_t* pixels, FamiBatch*);
+/* Same worker as fami_run, no clocks or bus side effects. Caller owns snapshot. */
+API int fami_snapshot(FamiModel*, FamiSnapshot*);
+API int fami_choose_rom(char* utf8, uint32_t capacity);
+/* UTF-8 path; packed RGBA8, top left origin; no menu in this image. */
+API int fami_png(const char* path, const uint8_t* rgba, uint32_t width, uint32_t height);
+#ifdef __cplusplus
+}
+#endif

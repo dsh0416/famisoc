@@ -12,6 +12,10 @@ project/project/
 generated/
 test_run_dir/
 build/
+.zig-cache/
+zig-out/
+native-video-smoke.png
+famisoc.png
 *.vcd
 *.fst
 

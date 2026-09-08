@@ -1,4 +1,7 @@
 [tools]
+zig = "0.16"
+python = "3.14"
+cmake = "4.3"
 java = "temurin-21"
 # Chisel's compiler plugin currently targets the Scala 2.13 binary line.
 scala = "2.13"
@@ -57,20 +60,44 @@ description = "Verify the NROM loader, audio-only PPU stub and ROM-to-PCM path (
 run = "sbt \"Sim/testOnly famisoc.sim.RomImageSpec famisoc.sim.RomAudioSpec famisoc.sim.FastRomAudioSpec\""
 
 [tasks."audio:device"]
-description = "Play a short synthetic tone through LWJGL/OpenAL (no Verilator needed)"
-run = "sbt \"Sim/runMain famisoc.sim.RomAudio --self-test\""
+description = "Play a synthetic tone through SDL3"
+run = "pwsh -File scripts/native.ps1 -Action run --audio-test"
 
 [tasks.simulator]
 description = "Open the live simulator: continuously run CPU/APU/PPU, video and audio"
-run = "sbt \"Sim/runMain famisoc.sim.Simulator\""
+run = "pwsh -File scripts/native.ps1 -Action run"
+
+[tasks."native:prepare"]
+description = "Build locked native Verilator and SDL3 without WSL"
+run = "pwsh -File scripts/native.ps1 -Action prepare"
+
+[tasks."native:build"]
+description = "Generate RTL and build the native Zig simulator"
+run = "pwsh -File scripts/native.ps1 -Action build"
+
+[tasks."native:test"]
+description = "Native toolchain smoke, Zig unit tests and model integration"
+run = "pwsh -File scripts/native.ps1 -Action test"
+
+[tasks."native:reference"]
+description = "Generate old fast-harness differential reference outputs (ChiselSim)"
+run = "sbt \"Sim/runMain famisoc.sim.NativeReference\""
+
+[tasks."native:compare"]
+description = "Compare native pixels, PCM and CPU/APU/NMI state against references"
+run = "pwsh -File scripts/native-compare.ps1"
+
+[tasks."native:bench"]
+description = "Three ReleaseFast runs: 2s warmup, 10s measured simulated time"
+run = "pwsh -File scripts/native-benchmark.ps1"
 
 [tasks."sim:video"]
 description = "Headless framebuffer, viewport and ROM desktop input regression"
-run = "sbt \"Sim/testOnly famisoc.sim.FrameBufferSpec famisoc.sim.PpuSpec famisoc.sim.SimulatorDesktopSpec\""
+run = "sbt \"Sim/testOnly famisoc.sim.FrameBufferSpec famisoc.sim.PpuSpec\""
 
 [tasks."video:device"]
-description = "Open and verify actual GLFW/OpenGL output, resizing and close/reopen"
-run = "sbt \"Sim/runMain famisoc.sim.Simulator --video-smoke\""
+description = "Verify SDL3 readback, menus, resizing, screenshots and close/reopen"
+run = "pwsh -File scripts/native.ps1 -Action run --video-smoke"
 
 [tasks."tools:update"]
 description = "Update tool locks within configured ranges and sync sbt's compiler versions (PowerShell 7)"

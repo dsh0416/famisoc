@@ -19,7 +19,7 @@ lazy val root = (project in file("."))
     Sim / dependencyClasspath := (Test / fullClasspath).value,
     Sim / parallelExecution := false,
     Sim / logBuffered := false,
-    // Native window APIs run on the child JVM's main thread, not an sbt task thread.
+    // Offline audio tools retain an isolated JVM; the interactive simulator is native.
     Sim / run / fork := true,
     // sbt-lock defaults to Compile only; lock tests and compiler plugins too.
     com.github.tkawachi.sbtlock.SbtLockKeys.collectLockModuleIDs :=
@@ -33,7 +33,7 @@ lazy val root = (project in file("."))
     libraryDependencies ++= Seq(
       "org.chipsalliance" %% "chisel" % chiselVersion,
       "org.scalatest" %% "scalatest" % "[3,4)" % Test
-    ) ++ Seq("lwjgl", "lwjgl-openal", "lwjgl-glfw", "lwjgl-opengl").flatMap { module =>
+    ) ++ Seq("lwjgl", "lwjgl-openal").flatMap { module =>
       // Host-only dependencies. Keep both supported hosts in the portable lock.
       Seq("org.lwjgl" % module % "3.4.0" % Test) ++
         Seq("natives-windows", "natives-linux").map { platform =>

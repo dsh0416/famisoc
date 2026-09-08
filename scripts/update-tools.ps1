@@ -9,6 +9,10 @@ try {
     $resolvedTools = mise ls --current --json | ConvertFrom-Json
     $sbtVersion = @($resolvedTools.'github:sbt/sbt')[0].version
     $scalaVersion = @($resolvedTools.scala)[0].version
+    $zigVersion = @($resolvedTools.zig)[0].version
+    if ($zigVersion -notmatch '^0\.16\.\d+$') {
+        throw "Native simulator requires the Zig 0.16 compatibility line; got $zigVersion"
+    }
     if ($sbtVersion -notmatch '^1\.\d+\.\d+$' -or $scalaVersion -notmatch '^2\.13\.\d+$') {
         throw "Unexpected toolchain versions: sbt=$sbtVersion, Scala=$scalaVersion"
     }

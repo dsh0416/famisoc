@@ -46,7 +46,7 @@ class PpuDebug extends Bundle {
   * selects the first eight sprites for each scanline and supports 8x8/8x16
   * patterns, flipping, priority, clipping, sprite-zero hit and overflow.
   */
-class PpuCore extends Module {
+class PpuCore(inspector: Boolean = false) extends Module {
   val io = IO(new Bundle {
     val enable = Input(Bool())
     val cpu = Flipped(new DevicePort)
@@ -54,6 +54,8 @@ class PpuCore extends Module {
     val nmi = Output(Bool())
     val pixel = Output(new PpuPixel)
     val debug = Output(new PpuDebug)
+    val inspectAddress = if (inspector) Some(Input(UInt(5.W))) else None
+    val inspectData = if (inspector) Some(Output(UInt(6.W))) else None
   })
 
   val control = RegInit(0.U(8.W))
@@ -111,6 +113,7 @@ class PpuCore extends Module {
   val evaluatedCount = RegInit(0.U(4.W))
 
   val palette = RegInit(VecInit(Seq.fill(32)(0.U(6.W))))
+  if (inspector) io.inspectData.get := palette(io.inspectAddress.get)
   def paletteIndex(address: UInt): UInt = {
     val raw = address(4, 0)
     Mux(raw(4) && raw(1, 0) === 0.U, Cat(0.U(1.W), raw(3, 0)), raw)

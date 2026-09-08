@@ -5,6 +5,8 @@
 这不是另外编写的 CPU 软件模拟器。第一版**先渲染、后播放**，不承诺实时速度；
 PCM 不做变速或丢样，播放增益为 0.5。没有图形窗口、键盘或手柄操作。
 
+交互窗口现已迁移至 Zig + SDL3，见 [原生 simulator](simulator-video.md)。本文仅描述保留的离线工具。
+
 ## 使用
 
 需要已有的 mise/JDK/Scala 环境；渲染还需要 Verilator、g++ 和 make。
@@ -14,7 +16,7 @@ LWJGL 及 Windows x64 / Linux x64 原生库由 sbt 下载，不需要单独安�
 先在 Windows PowerShell 7 或支持音频的 WSL 中检查播放设备（不需要 Verilator）：
 
 ```text
-mise run audio:device
+sbt "Sim/runMain famisoc.sim.RomAudio --self-test"
 ```
 
 它播放半秒合成测试音，**不是 ROM 或 APU 的声音**。

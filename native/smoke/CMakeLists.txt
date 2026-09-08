@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.25)
+project(native_smoke LANGUAGES CXX)
+find_package(verilator REQUIRED)
+file(TO_CMAKE_PATH "${RTL_DIR}" RTL_DIR)
+add_library(native_smoke SHARED smoke.cpp)
+target_compile_definitions(native_smoke PRIVATE VL_TIME_CONTEXT)
+verilate(native_smoke SOURCES "${RTL_DIR}/smoke/NativeSmoke.sv" TOP_MODULE NativeSmoke PREFIX VNativeSmoke VERILATOR_ARGS --no-timing)
+install(TARGETS native_smoke RUNTIME DESTINATION bin LIBRARY DESTINATION bin ARCHIVE DESTINATION lib)
