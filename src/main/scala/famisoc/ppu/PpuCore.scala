@@ -112,8 +112,12 @@ class PpuCore(inspector: Boolean = false) extends Module {
   val evaluatedIndex = RegInit(VecInit(Seq.fill(8)(0.U(6.W))))
   val evaluatedCount = RegInit(0.U(4.W))
 
-  val palette = RegInit(VecInit(Seq.fill(32)(0.U(6.W))))
-  if (inspector) io.inspectData.get := palette(io.inspectAddress.get)
+  val palette = Mem(32, UInt(6.W))
+  // Keep reset-visible zeroes without packing the palette into a wide register.
+  // A stored entry becomes visible only after it has been written since reset.
+  val paletteWritten = RegInit(0.U(32.W))
+  private def readPalette(index: UInt): UInt = Mux(paletteWritten(index), palette(index), 0.U(6.W))
+  if (inspector) io.inspectData.get := readPalette(io.inspectAddress.get)
   def paletteIndex(address: UInt): UInt = {
     val raw = address(4, 0)
     Mux(raw(4) && raw(1, 0) === 0.U, Cat(0.U(1.W), raw(3, 0)), raw)
@@ -165,7 +169,7 @@ class PpuCore(inspector: Boolean = false) extends Module {
   io.memory.writeData := io.cpu.writeData
 
   val status = Cat(vblank, spriteZeroHit, spriteOverflow, ioLatch(4, 0))
-  val paletteRead = Cat(ioLatch(7, 6), palette(paletteIndex(cpuPpuAddress)))
+  val paletteRead = Cat(ioLatch(7, 6), readPalette(paletteIndex(cpuPpuAddress)))
   io.cpu.readData := MuxLookup(cpuRegister, ioLatch)(Seq(
     2.U -> status,
     4.U -> cpuOamData,
@@ -207,7 +211,11 @@ class PpuCore(inspector: Boolean = false) extends Module {
         secondWrite := !secondWrite
       }
       is(7.U) {
-        when(cpuPalette) { palette(paletteIndex(cpuPpuAddress)) := io.cpu.writeData(5, 0) }
+        when(cpuPalette) {
+          val index = paletteIndex(cpuPpuAddress)
+          palette(index) := io.cpu.writeData(5, 0)
+          paletteWritten := paletteWritten.bitSet(index, true.B)
+        }
         incrementVramAddress()
       }
     }
@@ -394,10 +402,15 @@ class PpuCore(inspector: Boolean = false) extends Module {
       }
     }
   }
-  val selectedSpriteSlot = PriorityEncoder(spriteCandidates.asUInt)
-  val selectedSpritePixel = spritePixels(selectedSpriteSlot)
-  val selectedSpriteAttribute = spriteAttribute(selectedSpriteSlot)
-  val selectedOriginalIndex = spriteIndex(selectedSpriteSlot)
+  // Select the winning sprite's fields together, without encoding an index
+  // and then dynamically extracting three separately packed vectors. Preserve
+  // slot zero's fields when there is no candidate (the old encoder default).
+  val spriteFields = (0 until 8).map(i => Cat(spriteAttribute(i), spriteIndex(i), spritePixels(i)))
+  val selectedSprite = PriorityMux((0 until 8).map(i => spriteCandidates(i) -> spriteFields(i)) :+
+    (true.B -> spriteFields.head))
+  val selectedSpritePixel = selectedSprite(1, 0)
+  val selectedSpriteAttribute = selectedSprite(15, 8)
+  val selectedOriginalIndex = selectedSprite(7, 2)
   val showSprites = mask(4) && (dot > 8.U || mask(2))
   val spriteOpaque = showSprites && spriteCandidates.asUInt.orR
   val useSprite = spriteOpaque && (!backgroundOpaque || !selectedSpriteAttribute(5))
@@ -413,7 +426,7 @@ class PpuCore(inspector: Boolean = false) extends Module {
   io.pixel.valid := io.enable && visible
   io.pixel.x := pixelX
   io.pixel.y := scanline(7, 0)
-  io.pixel.color := palette(paletteIndex(paletteAddress)) & Mux(mask(0), "h30".U, "h3f".U)
+  io.pixel.color := readPalette(paletteIndex(paletteAddress)) & Mux(mask(0), "h30".U, "h3f".U)
   io.pixel.emphasis := mask(7, 5)
   io.pixel.frameStart := io.pixel.valid && dot === 1.U && scanline === 0.U
   io.pixel.frameEnd := io.pixel.valid && dot === 256.U && scanline === 239.U

@@ -90,6 +90,23 @@ mise run native:bench
 
 基准默认采用原创背景渲染 ROM、ReleaseFast、单模型线程、关闭 trace，预热 2 秒模拟时间后测量 10 秒，重复三次。
 
+原生 simulator 模型默认使用 Verilator `-O3 --x-assign fast --x-initial fast --no-assert`，
+Release 动态库开启 CMake IPO/LTO（MSVC `/GL` 与链接时代码生成，GCC `-flto`）。
+这里的 `-O3` 优化 Verilator 生成代码；宿主 C++ 仍使用工具链的 Release 配置。
+Scala/ChiselSim 回归及最小工具链 smoke 的选项不受影响。
+`fast` 不保证未初始化状态为零，因此复位行为继续通过带断言的 RTL 回归和原生差分验证。
+手动 CMake 对照构建可设置 `-DSIMULATOR_FAST_MODEL=OFF -DSIMULATOR_LTO=OFF` 恢复此前的模型选项；
+两个开关可独立使用。LTO 能力检查失败会中止配置，不会静默降级。
+
+`mise run simulator`、`native:build` 和 `native:pgo` 默认执行或复用 PGO：先生成带采集代码的模型，
+运行会话自测、1 秒背景 ROM 和四组各 1 秒的 sprite ROM，再构建使用 profile 的 Release 模型。
+Windows 使用 MSVC `/FASTGENPROFILE:COUNTER64` → `/USEPROFILE`，Linux 使用 GCC `-fprofile-generate` → `-fprofile-use`。
+训练不需要显示或音频设备。首次训练增加构建时间，之后按工具链、源文件、RTL 和模型线程数缓存；
+缓存位于 `build/native/<platform>/pgo/`，不会提交或跨平台复用。
+profile 缺失、GCC profile 不匹配或训练失败会中止，不会静默回退。
+需要无 PGO 对照时运行 `pwsh -File scripts/native.ps1 -Action build -NoPgo`，随后基准使用 `-SkipBuild`。
+手动 CMake PGO 使用 `SIMULATOR_PGO=GENERATE/USE` 和 `SIMULATOR_PROFILE_DIR`，两阶段须使用同一构建目录。
+
 ```powershell
 pwsh -File scripts/native-benchmark.ps1 -SkipBuild
 pwsh -File scripts/native-benchmark.ps1 -SkipBuild -Desktop
@@ -100,3 +117,5 @@ pwsh -File scripts/native-benchmark.ps1 -SkipBuild -Desktop
 旧文件流工作线程只作为 `LegacySimulatorBenchmark` 性能参考保留，已经不再连接桌面入口。
 本轮交付迁移与可复现测量；1× 实时性能仍需要依据实测瓶颈推进后续优化。
 本机三次实测、旧路径对照及待人工验收项见 [2026-09-08 基准报告](native-benchmark-2026-09-08.md)。
+模型内部热点、编译选项 A/B 和 VRAM 快照成本见 [2026-09-09 profiling 报告](native-profile-2026-09-09.md)，其中包含复现命令与原始数值。
+CPU 解码、PPU 表示、编译参数与 PGO 的分阶段结果见 [实现和对照验证](native-optimization-2026-09-09.md)。

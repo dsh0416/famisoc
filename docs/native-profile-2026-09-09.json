@@ -1,0 +1,360 @@
+{
+  "date": "2026-09-09",
+  "commit": "52202fe",
+  "hardware": "Ryzen 9 5950X, 128 GiB RAM",
+  "rom_sha256": "511031eea2770a1b3dd4bab7b60fa6202ed024d7ffc7aaf62082439ed20557cc",
+  "windows_headless": [
+    {
+      "rom_crc32": "4eb9a90f",
+      "threads": 1,
+      "sim_s": 10.0,
+      "wall_s": 45.958075,
+      "speed": 0.2176,
+      "model_s": 45.853354,
+      "pcm_s": 0.00217,
+      "frame_s": 0.100348,
+      "load_s": 0.009662,
+      "frames": 601,
+      "samples": 480000,
+      "underruns": 0,
+      "frame_p50_ms": 75.253,
+      "frame_p95_ms": 79.847,
+      "render_s": 0.0
+    },
+    {
+      "rom_crc32": "4eb9a90f",
+      "threads": 1,
+      "sim_s": 10.0,
+      "wall_s": 39.857445,
+      "speed": 0.2509,
+      "model_s": 39.753478,
+      "pcm_s": 0.002147,
+      "frame_s": 0.099796,
+      "load_s": 0.009457,
+      "frames": 601,
+      "samples": 480000,
+      "underruns": 0,
+      "frame_p50_ms": 65.138,
+      "frame_p95_ms": 69.585,
+      "render_s": 0.0
+    },
+    {
+      "rom_crc32": "4eb9a90f",
+      "threads": 1,
+      "sim_s": 10.0,
+      "wall_s": 40.321535,
+      "speed": 0.248,
+      "model_s": 40.217103,
+      "pcm_s": 0.002186,
+      "frame_s": 0.099982,
+      "load_s": 0.009141,
+      "frames": 601,
+      "samples": 480000,
+      "underruns": 0,
+      "frame_p50_ms": 66.998,
+      "frame_p95_ms": 70.331,
+      "render_s": 0.0
+    }
+  ],
+  "linux_o3_headless": [
+    {
+      "rom_crc32": "4eb9a90f",
+      "threads": 1,
+      "sim_s": 10.0,
+      "wall_s": 35.181815,
+      "speed": 0.2842,
+      "model_s": 35.066743,
+      "pcm_s": 0.00309,
+      "frame_s": 0.108352,
+      "load_s": 0.008218,
+      "frames": 601,
+      "samples": 480000,
+      "underruns": 0,
+      "frame_p50_ms": 56.928,
+      "frame_p95_ms": 63.509,
+      "render_s": 0.0
+    },
+    {
+      "rom_crc32": "4eb9a90f",
+      "threads": 1,
+      "sim_s": 10.0,
+      "wall_s": 37.466968,
+      "speed": 0.2669,
+      "model_s": 37.338767,
+      "pcm_s": 0.003965,
+      "frame_s": 0.119206,
+      "load_s": 0.008322,
+      "frames": 601,
+      "samples": 480000,
+      "underruns": 0,
+      "frame_p50_ms": 60.772,
+      "frame_p95_ms": 69.291,
+      "render_s": 0.0
+    },
+    {
+      "rom_crc32": "4eb9a90f",
+      "threads": 1,
+      "sim_s": 10.0,
+      "wall_s": 38.901045,
+      "speed": 0.2571,
+      "model_s": 38.767775,
+      "pcm_s": 0.004445,
+      "frame_s": 0.122921,
+      "load_s": 0.007995,
+      "frames": 601,
+      "samples": 480000,
+      "underruns": 0,
+      "frame_p50_ms": 61.769,
+      "frame_p95_ms": 76.795,
+      "render_s": 0.0
+    }
+  ],
+  "linux_os_headless": [
+    {
+      "rom_crc32": "4eb9a90f",
+      "threads": 1,
+      "sim_s": 10.0,
+      "wall_s": 40.493236,
+      "speed": 0.247,
+      "model_s": 40.377497,
+      "pcm_s": 0.003167,
+      "frame_s": 0.108945,
+      "load_s": 0.010277,
+      "frames": 601,
+      "samples": 480000,
+      "underruns": 0,
+      "frame_p50_ms": 65.772,
+      "frame_p95_ms": 72.193,
+      "render_s": 0.0
+    },
+    {
+      "rom_crc32": "4eb9a90f",
+      "threads": 1,
+      "sim_s": 10.0,
+      "wall_s": 44.338709,
+      "speed": 0.2255,
+      "model_s": 44.210892,
+      "pcm_s": 0.004133,
+      "frame_s": 0.118177,
+      "load_s": 0.010754,
+      "frames": 601,
+      "samples": 480000,
+      "underruns": 0,
+      "frame_p50_ms": 71.819,
+      "frame_p95_ms": 82.516,
+      "render_s": 0.0
+    },
+    {
+      "rom_crc32": "4eb9a90f",
+      "threads": 1,
+      "sim_s": 10.0,
+      "wall_s": 42.730022,
+      "speed": 0.234,
+      "model_s": 42.604759,
+      "pcm_s": 0.004396,
+      "frame_s": 0.115287,
+      "load_s": 0.012062,
+      "frames": 601,
+      "samples": 480000,
+      "underruns": 0,
+      "frame_p50_ms": 70.968,
+      "frame_p95_ms": 80.245,
+      "render_s": 0.0
+    }
+  ],
+  "callgrind": {
+    "version": "3.26.0",
+    "warmup_dots": 10738636,
+    "measured_dots": 536932,
+    "events": {
+      "Ir": 3566085650,
+      "Dr": 994993894,
+      "Dw": 695061267,
+      "I1mr": 238173454,
+      "D1mr": 279,
+      "D1mw": 11599,
+      "ILmr": 828,
+      "DLmr": 111,
+      "DLmw": 1963,
+      "Bc": 200042043,
+      "Bcm": 5743915,
+      "Bi": 42954681,
+      "Bim": 10321052
+    },
+    "groups": [
+      {
+        "component": "ppu",
+        "ir": 1439683086,
+        "percent": 40.372
+      },
+      {
+        "component": "cpu",
+        "ir": 562291364,
+        "percent": 15.768
+      },
+      {
+        "component": "generated/top-or-unclassified",
+        "ir": 529262165,
+        "percent": 14.842
+      },
+      {
+        "component": "runtime/adapter/headers",
+        "ir": 364074950,
+        "percent": 10.209
+      },
+      {
+        "component": "apu",
+        "ir": 312588081,
+        "percent": 8.766
+      },
+      {
+        "component": "bus+cpu",
+        "ir": 229505514,
+        "percent": 6.436
+      },
+      {
+        "component": "bus",
+        "ir": 60494032,
+        "percent": 1.696
+      },
+      {
+        "component": "apu+bus+ppu",
+        "ir": 24158322,
+        "percent": 0.677
+      },
+      {
+        "component": "dma",
+        "ir": 21476992,
+        "percent": 0.602
+      },
+      {
+        "component": "bus+dma",
+        "ir": 13960232,
+        "percent": 0.391
+      },
+      {
+        "component": "bus+cpu+dma",
+        "ir": 4832388,
+        "percent": 0.136
+      },
+      {
+        "component": "apu+cpu",
+        "ir": 3758524,
+        "percent": 0.105
+      }
+    ],
+    "top_statements": [
+      {
+        "file": "VNativeConsole___024root__0.cpp",
+        "line": 31,
+        "ir": 115977312,
+        "percent": 3.252,
+        "source_excerpt": "// Inlined CFunc: _eval_triggers_vec__ico vlSelfRef.__VicoTriggered[0U] = (QData)((IData)( ((((IData)(vlSelfRef.inspectAddress) != (IData)(vlSelfRef.__Vtrigprevexpr___TOP__inspectAddress__0)) << 8U) | (((((((IData)(vlSelfRef.vertical) != (IData)(vlSelfRef.__Vtrigprevexpr___TOP__vertical__0)) << 3U) | (((IData)(vlSelfRe"
+      },
+      {
+        "file": "VNativeConsole___024root__0.cpp",
+        "line": 1711,
+        "ir": 63357976,
+        "percent": 1.777,
+        "source_excerpt": "__Vdly__NativeConsole__DOT__nmiCount = 0U;"
+      },
+      {
+        "file": "VNativeConsole___024root__0.cpp",
+        "line": 1607,
+        "ir": 38121963,
+        "percent": 1.069,
+        "source_excerpt": "if ((1U & (~ (((((((((((((((((((((((((~ (IData)(vlSelfRef.NativeConsole__DOT____Vcellinp__cpu__io_bus_accept)) | (0U == (IData)(vlSelfRef.NativeConsole__DOT__cpu__DOT__state))) | (1U == (IData)(vlSelfRef.NativeConsole__DOT__cpu__DOT__state))) | (2U == (IData)(vlSelfRef.NativeConsole__DOT__cpu__DOT__state))) | (3U == (I"
+      },
+      {
+        "file": "VNativeConsole___024root__0.cpp",
+        "line": 8502,
+        "ir": 33827470,
+        "percent": 0.949,
+        "source_excerpt": "__VExpandSel_Lsb_3 = (0x000001f0U & (((0x0000000fU & (((0x00000010U & (IData)(vlSelfRef.NativeConsole__DOT__apu__DOT__pulse2__DOT__control)) ? (IData)(vlSelfRef.NativeConsole__DOT__apu__DOT__pulse2__DOT__control) : (IData)(vlSelfRef.NativeConsole__DOT__apu__DOT__pulse2__DOT__envelope__DOT__decay)) & (- (IData)( ((0U !="
+      },
+      {
+        "file": "VNativeConsole___024root__0.cpp",
+        "line": 2229,
+        "ir": 30605124,
+        "percent": 0.858,
+        "source_excerpt": "vlSelfRef.NativeConsole__DOT__ppu__DOT__unnamedblk1__DOT___GEN_36 = (1U == (3U & (IData)(vlSelfRef.NativeConsole__DOT__ppu__DOT__evaluationResponseAddress)));"
+      },
+      {
+        "file": "VNativeConsole___024root__0.cpp",
+        "line": 4644,
+        "ir": 29532880,
+        "percent": 0.828,
+        "source_excerpt": "vlSelfRef.NativeConsole__DOT__cpu__DOT__unnamedblk1__DOT__unnamedblk2__DOT___GEN_216 = (0x8aU == (IData)(vlSelfRef.NativeConsole__DOT__cpu__DOT__opcode));"
+      },
+      {
+        "file": "VNativeConsole___024root__0.cpp",
+        "line": 6919,
+        "ir": 26309668,
+        "percent": 0.738,
+        "source_excerpt": "if ((1U & (~ (((((~ (IData)(vlSelfRef.NativeConsole__DOT____Vcellinp__cpu__io_bus_accept)) | (0U == (IData)(vlSelfRef.NativeConsole__DOT__cpu__DOT__state))) | (1U == (IData)(vlSelfRef.NativeConsole__DOT__cpu__DOT__state))) | (IData)(vlSelfRef.NativeConsole__DOT__cpu__DOT___GEN_51)) | (~ ((5U == (IData)(vlSelfRef.Native"
+      },
+      {
+        "file": "VNativeConsole___024root__0.cpp",
+        "line": 8697,
+        "ir": 24158322,
+        "percent": 0.677,
+        "source_excerpt": "vlSelfRef.NativeConsole__DOT__bus__DOT__merged = (((IData)(vlSelfRef.NativeConsole__DOT__bus__DOT__held) & ((- (IData)((1U & (~ (IData)(vlSelfRef.NativeConsole__DOT__bus__DOT__read))))) | ((~ (IData)(vlSelfRef.__VdfgRegularize_h6e95ff9d_0_7)) & (- (IData)((1U & (~ (IData)(vlSelfRef.__VdfgRegularize_h6e95ff9d_0_6)))))))"
+      },
+      {
+        "file": "VNativeConsole___024root__0.cpp",
+        "line": 2534,
+        "ir": 22551144,
+        "percent": 0.632,
+        "source_excerpt": "__Vdly__NativeConsole__DOT__ppu__DOT__spriteZeroHit = ((((((IData)(vlSelfRef.pixelValid) & (IData)(vlSelfRef.NativeConsole__DOT__ppu__DOT__backgroundOpaque)) & (IData)(vlSelfRef.NativeConsole__DOT__ppu__DOT__spriteOpaque)) & (0U == ((0x2fU >= (0x0000003fU & ((IData)(6U) * VNativeConsole__ConstPool__TABLE_h3a7ffc76_0 [("
+      },
+      {
+        "file": "VNativeConsole___024root__0.cpp",
+        "line": 7814,
+        "ir": 20904148,
+        "percent": 0.586,
+        "source_excerpt": "__VdfgRegularize_h6e95ff9d_0_21 = ((IData)(VNativeConsole__ConstPool__TABLE_h3a7ffc76_0 [((( (((IData)(vlSelfRef.NativeConsole__DOT__ppu__DOT__spriteCandidates_6) << 3U) | ((IData)(vlSelfRef.NativeConsole__DOT__ppu__DOT__spriteCandidates_5) << 2U)) | (((IData)(vlSelfRef.NativeConsole__DOT__ppu__DOT__spriteCandidates_4)"
+      },
+      {
+        "file": "VNativeConsole___024root__0.cpp",
+        "line": 8442,
+        "ir": 20637914,
+        "percent": 0.579,
+        "source_excerpt": "vlSelfRef.pixel = ((0x000001c0U & ((IData)(vlSelfRef.NativeConsole__DOT__ppu__DOT__mask) << 1U)) | (0x0000003fU & (((0xbfU >= (IData)(__VdfgRegularize_h6e95ff9d_0_4)) ? (((0U == (0x0000001fU & (IData)(__VdfgRegularize_h6e95ff9d_0_4))) ? 0U : (vlSelfRef.NativeConsole__DOT__ppu__DOT___GEN [ (((IData)(5U) + (IData)(__Vdfg"
+      },
+      {
+        "file": "VNativeConsole___024root__0.cpp",
+        "line": 8132,
+        "ir": 20398970,
+        "percent": 0.572,
+        "source_excerpt": "NativeConsole__DOT___cpu_io_bus_address = (0x0000ffffU & ((IData)(vlSelfRef.NativeConsole__DOT__cpu__DOT___GEN_51) ? (0x00000100U | (IData)(vlSelfRef.NativeConsole__DOT__cpu__DOT__sp)) : ((5U == (IData)(vlSelfRef.NativeConsole__DOT__cpu__DOT__state)) ? (IData)(vlSelfRef.NativeConsole__DOT__cpu__DOT__interruptVector) : "
+      },
+      {
+        "file": "VNativeConsole___024root__0.cpp",
+        "line": 4460,
+        "ir": 19872924,
+        "percent": 0.557,
+        "source_excerpt": "vlSelfRef.NativeConsole__DOT__cpu__DOT__unnamedblk1__DOT__unnamedblk2__DOT__decodedKind = (((((((((((((0xf2U == (IData)(vlSelfRef.NativeConsole__DOT__bus__DOT__merged)) | (0xd2U == (IData)(vlSelfRef.NativeConsole__DOT__bus__DOT__merged))) | (0xb2U == (IData)(vlSelfRef.NativeConsole__DOT__bus__DOT__merged))) | (0x92U =="
+      },
+      {
+        "file": "VNativeConsole___024root__0.cpp",
+        "line": 8026,
+        "ir": 19866484,
+        "percent": 0.557,
+        "source_excerpt": "NativeConsole__DOT__ppu__DOT__paletteAddress = (((~ ((IData)((vlSelfRef.NativeConsole__DOT__ppu__DOT___GEN_4 >> (0x0000003fU & ((IData)(5U) + (IData)(__VdfgRegularize_h6e95ff9d_0_21))))) & (IData)(vlSelfRef.NativeConsole__DOT__ppu__DOT__backgroundOpaque))) & (IData)(vlSelfRef.NativeConsole__DOT__ppu__DOT__spriteOpaque)"
+      },
+      {
+        "file": "VNativeConsole___024root__0.cpp",
+        "line": 2367,
+        "ir": 18792620,
+        "percent": 0.527,
+        "source_excerpt": "vlSelfRef.NativeConsole__DOT__ppu__DOT__unnamedblk1__DOT___GEN_15 = (0U == (7U & (IData)(vlSelfRef.apuAddress)));"
+      }
+    ],
+    "notes": "Instruction counts and simulated caches, not hardware cycles. Symbol grouping is approximate. Raw summary delta wraps after ZERO_STATS; trailing totals are used and exclusive sum verified."
+  },
+  "code_bytes": {
+    "o3_nba": 60700,
+    "os_nba": 36888
+  },
+  "snapshot_native": "profile_dots=536932 cpu_cycles=3758522 frames=126 pc=49251\nsnapshot_mean_ms=0.630873 (use native execution, not Valgrind, for timing)\n"
+}

@@ -1,0 +1,895 @@
+{
+  "date": "2026-09-09",
+  "baseline_commit": "52202fe",
+  "conditions": "Ryzen 9 5950X, 128 GiB; Windows/MSVC and WSL Ubuntu/GCC; model threads=1, trace disabled; background user workloads retained. No benchmark concurrent with our builds or tests.",
+  "tools": {
+    "zig": "0.16.0",
+    "verilator_source": "5.052",
+    "sdl3": "3.4.16",
+    "gcc": "15.2",
+    "msvc": "19.51.36252.0"
+  },
+  "warmup_sim_s": 2,
+  "measured_sim_s": 10,
+  "order_per_platform": [
+    [
+      "source",
+      "fast"
+    ],
+    [
+      "fast",
+      "source"
+    ],
+    [
+      "source",
+      "fast"
+    ]
+  ],
+  "source_options": {
+    "SIMULATOR_FAST_MODEL": false,
+    "SIMULATOR_LTO": false
+  },
+  "fast_options": {
+    "SIMULATOR_FAST_MODEL": true,
+    "SIMULATOR_LTO": true
+  },
+  "source_sha256": {
+    "src/main/scala/famisoc/cpu/Cpu6502.scala": "2e3e6cbe050678a7247796450c4fcad10c76555a952e60cc65ac6cc8f6fc7aa8",
+    "src/main/scala/famisoc/cpu/CpuDecoder.scala": "3b3e92dff26e3dabfa28ef2a1559c3f8c204d3bac047842c3c7f8eb1086952d1",
+    "src/main/scala/famisoc/ppu/PpuCore.scala": "31168daa4419ad8510e26a7b8577a196cb8215c654f7a713221e749301585bfa",
+    "native/CMakeLists.txt": "95fda97bba4c3b99e02e342f9aae750a07f5abd9c3ba1c7641dc5d8098a62c16"
+  },
+  "fixtures_sha256": {
+    "sprites-8x16-h.nes": "d7fef86a127b1e26b9009607a8efbb762ad836c9cb3605ffaa0231b42cad0207",
+    "sprites-8x16-v.nes": "1a57fea1c43b56f8af92308560a35c120376ddaba3a6d6ef1f44d2090b9054ee",
+    "sprites-8x8-h.nes": "df59651c0cb0c3bca3fe4933070a3270a8dd086206263f5fc01caa19bba15127",
+    "sprites-8x8-v.nes": "535ac0250b69b90be7df6f2de6309b613e6bb0e7893b8934258d576304447533",
+    "nrom-1-h-graphics.nes": "511031eea2770a1b3dd4bab7b60fa6202ed024d7ffc7aaf62082439ed20557cc"
+  },
+  "discarded_balanced_mux_experiment": {
+    "baseline_commit": "52202fe",
+    "date": "2026-09-09",
+    "conditions": "Ryzen 9 5950X, 128 GiB; original Release compiler flags, model threads=1, trace disabled; background user workloads retained.",
+    "tools": {
+      "zig": "0.16.0",
+      "verilator_source": "5.052",
+      "sdl3": "3.4.16",
+      "gcc": "15.2",
+      "msvc": "19.51.36252.0"
+    },
+    "windows_order": [
+      [
+        "baseline",
+        "new"
+      ],
+      [
+        "new",
+        "baseline"
+      ],
+      [
+        "baseline",
+        "new"
+      ]
+    ],
+    "linux_order": [
+      [
+        "baseline",
+        "cpu",
+        "new"
+      ],
+      [
+        "new",
+        "cpu",
+        "baseline"
+      ],
+      [
+        "baseline",
+        "cpu",
+        "new"
+      ]
+    ],
+    "warmup_sim_s": 2,
+    "measured_sim_s": 10,
+    "instruction_counts_initial_0_1s": {
+      "baseline": 3564926475,
+      "cpu_only": 3400561671,
+      "combined": 3264997627
+    },
+    "source_sha256": {
+      "src/main/scala/famisoc/cpu/Cpu6502.scala": "2e3e6cbe050678a7247796450c4fcad10c76555a952e60cc65ac6cc8f6fc7aa8",
+      "src/main/scala/famisoc/cpu/CpuDecoder.scala": "3b3e92dff26e3dabfa28ef2a1559c3f8c204d3bac047842c3c7f8eb1086952d1",
+      "src/main/scala/famisoc/ppu/PpuCore.scala": "dde22655d51fdcb0aa84fd6a7c9155478942cf4b8e42f0642ee727b4555a79aa"
+    },
+    "fixtures_sha256": {
+      "sprites-8x16-h.nes": "d7fef86a127b1e26b9009607a8efbb762ad836c9cb3605ffaa0231b42cad0207",
+      "sprites-8x16-v.nes": "1a57fea1c43b56f8af92308560a35c120376ddaba3a6d6ef1f44d2090b9054ee",
+      "sprites-8x8-h.nes": "df59651c0cb0c3bca3fe4933070a3270a8dd086206263f5fc01caa19bba15127",
+      "sprites-8x8-v.nes": "535ac0250b69b90be7df6f2de6309b613e6bb0e7893b8934258d576304447533",
+      "nrom-1-h-graphics.nes": "511031eea2770a1b3dd4bab7b60fa6202ed024d7ffc7aaf62082439ed20557cc"
+    },
+    "windows": {
+      "baseline": [
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 40.230672,
+          "speed": 0.2486,
+          "model_s": 40.125335,
+          "pcm_s": 0.002293,
+          "frame_s": 0.100879,
+          "load_s": 0.009722,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 65.286,
+          "frame_p95_ms": 70.969,
+          "render_s": 0.0
+        },
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 40.578474,
+          "speed": 0.2464,
+          "model_s": 40.471194,
+          "pcm_s": 0.002436,
+          "frame_s": 0.102288,
+          "load_s": 0.009083,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 67.124,
+          "frame_p95_ms": 71.091,
+          "render_s": 0.0
+        },
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 40.206413,
+          "speed": 0.2487,
+          "model_s": 40.101928,
+          "pcm_s": 0.00215,
+          "frame_s": 0.100224,
+          "load_s": 0.009113,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 65.2,
+          "frame_p95_ms": 70.817,
+          "render_s": 0.0
+        }
+      ],
+      "optimized": [
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 36.433614,
+          "speed": 0.2745,
+          "model_s": 36.326143,
+          "pcm_s": 0.002196,
+          "frame_s": 0.103162,
+          "load_s": 0.008769,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 59.92,
+          "frame_p95_ms": 63.633,
+          "render_s": 0.0
+        },
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 36.429043,
+          "speed": 0.2745,
+          "model_s": 36.324184,
+          "pcm_s": 0.002192,
+          "frame_s": 0.100562,
+          "load_s": 0.008753,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 59.742,
+          "frame_p95_ms": 63.795,
+          "render_s": 0.0
+        },
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 41.112311,
+          "speed": 0.2432,
+          "model_s": 41.000742,
+          "pcm_s": 0.002459,
+          "frame_s": 0.106049,
+          "load_s": 0.008705,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 58.754,
+          "frame_p95_ms": 109.573,
+          "render_s": 0.0
+        }
+      ],
+      "paired_speedup": [
+        1.1042185384079657,
+        1.1139044745150182,
+        0.9779652863591152
+      ],
+      "mean_baseline_speed": 0.2479,
+      "mean_optimized_speed": 0.26406666666666667,
+      "sprites_baseline_single_3s": [
+        {
+          "rom_crc32": "64099990",
+          "threads": 1,
+          "sim_s": 3.0,
+          "wall_s": 12.378048,
+          "speed": 0.2424,
+          "model_s": 12.346858,
+          "pcm_s": 0.000691,
+          "frame_s": 0.029825,
+          "load_s": 0.016171,
+          "frames": 180,
+          "samples": 144000,
+          "underruns": 0,
+          "frame_p50_ms": 67.499,
+          "frame_p95_ms": 72.404,
+          "render_s": 0.0
+        }
+      ],
+      "sprites_optimized_single_3s": [
+        {
+          "rom_crc32": "64099990",
+          "threads": 1,
+          "sim_s": 3.0,
+          "wall_s": 10.840286,
+          "speed": 0.2767,
+          "model_s": 10.808894,
+          "pcm_s": 0.000683,
+          "frame_s": 0.030104,
+          "load_s": 0.014671,
+          "frames": 180,
+          "samples": 144000,
+          "underruns": 0,
+          "frame_p50_ms": 58.78,
+          "frame_p95_ms": 63.666,
+          "render_s": 0.0
+        }
+      ]
+    },
+    "linux": {
+      "baseline": [
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 34.77813,
+          "speed": 0.2875,
+          "model_s": 34.665146,
+          "pcm_s": 0.002724,
+          "frame_s": 0.106844,
+          "load_s": 0.008123,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 56.093,
+          "frame_p95_ms": 62.085,
+          "render_s": 0.0
+        },
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 34.001934,
+          "speed": 0.2941,
+          "model_s": 33.890381,
+          "pcm_s": 0.002646,
+          "frame_s": 0.105767,
+          "load_s": 0.008582,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 54.947,
+          "frame_p95_ms": 60.128,
+          "render_s": 0.0
+        },
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 34.590817,
+          "speed": 0.2891,
+          "model_s": 34.477829,
+          "pcm_s": 0.002801,
+          "frame_s": 0.106926,
+          "load_s": 0.008262,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 55.422,
+          "frame_p95_ms": 61.011,
+          "render_s": 0.0
+        }
+      ],
+      "optimized": [
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 32.841841,
+          "speed": 0.3045,
+          "model_s": 32.73016,
+          "pcm_s": 0.002883,
+          "frame_s": 0.105434,
+          "load_s": 0.008425,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 53.209,
+          "frame_p95_ms": 57.819,
+          "render_s": 0.0
+        },
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 33.383672,
+          "speed": 0.2995,
+          "model_s": 33.27136,
+          "pcm_s": 0.002573,
+          "frame_s": 0.10661,
+          "load_s": 0.008439,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 53.887,
+          "frame_p95_ms": 58.904,
+          "render_s": 0.0
+        },
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 33.916974,
+          "speed": 0.2948,
+          "model_s": 33.805617,
+          "pcm_s": 0.002662,
+          "frame_s": 0.105499,
+          "load_s": 0.00864,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 55.123,
+          "frame_p95_ms": 59.761,
+          "render_s": 0.0
+        }
+      ],
+      "paired_speedup": [
+        1.058957992032176,
+        1.0185198919998975,
+        1.0198674268524073
+      ],
+      "mean_baseline_speed": 0.29023333333333334,
+      "mean_optimized_speed": 0.2996,
+      "sprites_baseline_single_3s": [
+        {
+          "rom_crc32": "64099990",
+          "threads": 1,
+          "sim_s": 3.0,
+          "wall_s": 10.58795,
+          "speed": 0.2833,
+          "model_s": 10.555162,
+          "pcm_s": 0.000756,
+          "frame_s": 0.03115,
+          "load_s": 0.013623,
+          "frames": 180,
+          "samples": 144000,
+          "underruns": 0,
+          "frame_p50_ms": 57.675,
+          "frame_p95_ms": 63.024,
+          "render_s": 0.0
+        }
+      ],
+      "sprites_optimized_single_3s": [
+        {
+          "rom_crc32": "64099990",
+          "threads": 1,
+          "sim_s": 3.0,
+          "wall_s": 10.474647,
+          "speed": 0.2864,
+          "model_s": 10.439294,
+          "pcm_s": 0.000911,
+          "frame_s": 0.033292,
+          "load_s": 0.013702,
+          "frames": 180,
+          "samples": 144000,
+          "underruns": 0,
+          "frame_p50_ms": 58.478,
+          "frame_p95_ms": 61.976,
+          "render_s": 0.0
+        }
+      ],
+      "cpu_only": [
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 32.95969,
+          "speed": 0.3034,
+          "model_s": 32.845827,
+          "pcm_s": 0.002694,
+          "frame_s": 0.108059,
+          "load_s": 0.008421,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 53.294,
+          "frame_p95_ms": 58.514,
+          "render_s": 0.0
+        },
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 32.659253,
+          "speed": 0.3062,
+          "model_s": 32.547412,
+          "pcm_s": 0.002652,
+          "frame_s": 0.106017,
+          "load_s": 0.008393,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 52.995,
+          "frame_p95_ms": 57.861,
+          "render_s": 0.0
+        },
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 32.132404,
+          "speed": 0.3112,
+          "model_s": 32.019161,
+          "pcm_s": 0.002805,
+          "frame_s": 0.107339,
+          "load_s": 0.008454,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 51.969,
+          "frame_p95_ms": 56.84,
+          "render_s": 0.0
+        }
+      ],
+      "cpu_only_mean_speed": 0.30693333333333334,
+      "cpu_only_sprites_single_3s": [
+        {
+          "rom_crc32": "64099990",
+          "threads": 1,
+          "sim_s": 3.0,
+          "wall_s": 10.105747,
+          "speed": 0.2969,
+          "model_s": 10.071666,
+          "pcm_s": 0.00089,
+          "frame_s": 0.032078,
+          "load_s": 0.014336,
+          "frames": 180,
+          "samples": 144000,
+          "underruns": 0,
+          "frame_p50_ms": 54.638,
+          "frame_p95_ms": 60.898,
+          "render_s": 0.0
+        }
+      ]
+    }
+  },
+  "windows": {
+    "source": [
+      {
+        "rom_crc32": "4eb9a90f",
+        "threads": 1,
+        "sim_s": 10.0,
+        "wall_s": 30.983296,
+        "speed": 0.3228,
+        "model_s": 30.879311,
+        "pcm_s": 0.002141,
+        "frame_s": 0.099973,
+        "load_s": 0.00886,
+        "frames": 601,
+        "samples": 480000,
+        "underruns": 0,
+        "frame_p50_ms": 50.535,
+        "frame_p95_ms": 54.747,
+        "render_s": 0.0
+      },
+      {
+        "rom_crc32": "4eb9a90f",
+        "threads": 1,
+        "sim_s": 10.0,
+        "wall_s": 30.966488,
+        "speed": 0.3229,
+        "model_s": 30.862702,
+        "pcm_s": 0.002196,
+        "frame_s": 0.099727,
+        "load_s": 0.008746,
+        "frames": 601,
+        "samples": 480000,
+        "underruns": 0,
+        "frame_p50_ms": 50.397,
+        "frame_p95_ms": 55.087,
+        "render_s": 0.0
+      },
+      {
+        "rom_crc32": "4eb9a90f",
+        "threads": 1,
+        "sim_s": 10.0,
+        "wall_s": 31.122008,
+        "speed": 0.3213,
+        "model_s": 31.017073,
+        "pcm_s": 0.0022,
+        "frame_s": 0.100704,
+        "load_s": 0.00877,
+        "frames": 601,
+        "samples": 480000,
+        "underruns": 0,
+        "frame_p50_ms": 50.609,
+        "frame_p95_ms": 54.771,
+        "render_s": 0.0
+      }
+    ],
+    "source_mean_speed": 0.3223333333333333,
+    "fast": [
+      {
+        "rom_crc32": "4eb9a90f",
+        "threads": 1,
+        "sim_s": 10.0,
+        "wall_s": 31.693267,
+        "speed": 0.3155,
+        "model_s": 31.588505,
+        "pcm_s": 0.002528,
+        "frame_s": 0.10031,
+        "load_s": 0.009324,
+        "frames": 601,
+        "samples": 480000,
+        "underruns": 0,
+        "frame_p50_ms": 52.948,
+        "frame_p95_ms": 55.561,
+        "render_s": 0.0
+      },
+      {
+        "rom_crc32": "4eb9a90f",
+        "threads": 1,
+        "sim_s": 10.0,
+        "wall_s": 32.179915,
+        "speed": 0.3108,
+        "model_s": 32.075093,
+        "pcm_s": 0.002179,
+        "frame_s": 0.100611,
+        "load_s": 0.009689,
+        "frames": 601,
+        "samples": 480000,
+        "underruns": 0,
+        "frame_p50_ms": 52.603,
+        "frame_p95_ms": 56.999,
+        "render_s": 0.0
+      },
+      {
+        "rom_crc32": "4eb9a90f",
+        "threads": 1,
+        "sim_s": 10.0,
+        "wall_s": 32.18682,
+        "speed": 0.3107,
+        "model_s": 32.083505,
+        "pcm_s": 0.002144,
+        "frame_s": 0.099449,
+        "load_s": 0.009726,
+        "frames": 601,
+        "samples": 480000,
+        "underruns": 0,
+        "frame_p50_ms": 52.806,
+        "frame_p95_ms": 56.924,
+        "render_s": 0.0
+      }
+    ],
+    "fast_mean_speed": 0.31233333333333335,
+    "paired_wall_speedup": [
+      0.9775986805020763,
+      0.962292411275791,
+      0.9669177632335224
+    ],
+    "compiler_speed_gain_percent": -3.1023784901757834,
+    "baseline_mean_speed_earlier_run": 0.2479
+  },
+  "linux": {
+    "source": [
+      {
+        "rom_crc32": "4eb9a90f",
+        "threads": 1,
+        "sim_s": 10.0,
+        "wall_s": 29.802895,
+        "speed": 0.3355,
+        "model_s": 29.690962,
+        "pcm_s": 0.002574,
+        "frame_s": 0.106141,
+        "load_s": 0.008216,
+        "frames": 601,
+        "samples": 480000,
+        "underruns": 0,
+        "frame_p50_ms": 48.303,
+        "frame_p95_ms": 52.48,
+        "render_s": 0.0
+      },
+      {
+        "rom_crc32": "4eb9a90f",
+        "threads": 1,
+        "sim_s": 10.0,
+        "wall_s": 30.395643,
+        "speed": 0.329,
+        "model_s": 30.277764,
+        "pcm_s": 0.003238,
+        "frame_s": 0.110019,
+        "load_s": 0.00844,
+        "frames": 601,
+        "samples": 480000,
+        "underruns": 0,
+        "frame_p50_ms": 49.385,
+        "frame_p95_ms": 55.076,
+        "render_s": 0.0
+      },
+      {
+        "rom_crc32": "4eb9a90f",
+        "threads": 1,
+        "sim_s": 10.0,
+        "wall_s": 31.054359,
+        "speed": 0.322,
+        "model_s": 30.925928,
+        "pcm_s": 0.004745,
+        "frame_s": 0.116483,
+        "load_s": 0.008713,
+        "frames": 601,
+        "samples": 480000,
+        "underruns": 0,
+        "frame_p50_ms": 51.088,
+        "frame_p95_ms": 57.838,
+        "render_s": 0.0
+      }
+    ],
+    "source_mean_speed": 0.32883333333333337,
+    "fast": [
+      {
+        "rom_crc32": "4eb9a90f",
+        "threads": 1,
+        "sim_s": 10.0,
+        "wall_s": 28.349682,
+        "speed": 0.3527,
+        "model_s": 28.234915,
+        "pcm_s": 0.002846,
+        "frame_s": 0.108499,
+        "load_s": 0.007659,
+        "frames": 601,
+        "samples": 480000,
+        "underruns": 0,
+        "frame_p50_ms": 45.7,
+        "frame_p95_ms": 50.407,
+        "render_s": 0.0
+      },
+      {
+        "rom_crc32": "4eb9a90f",
+        "threads": 1,
+        "sim_s": 10.0,
+        "wall_s": 28.363348,
+        "speed": 0.3526,
+        "model_s": 28.249593,
+        "pcm_s": 0.002704,
+        "frame_s": 0.107759,
+        "load_s": 0.00751,
+        "frames": 601,
+        "samples": 480000,
+        "underruns": 0,
+        "frame_p50_ms": 46.663,
+        "frame_p95_ms": 50.004,
+        "render_s": 0.0
+      },
+      {
+        "rom_crc32": "4eb9a90f",
+        "threads": 1,
+        "sim_s": 10.0,
+        "wall_s": 64.282212,
+        "speed": 0.1556,
+        "model_s": 64.106285,
+        "pcm_s": 0.006761,
+        "frame_s": 0.158998,
+        "load_s": 0.007595,
+        "frames": 601,
+        "samples": 480000,
+        "underruns": 0,
+        "frame_p50_ms": 135.644,
+        "frame_p95_ms": 179.076,
+        "render_s": 0.0
+      }
+    ],
+    "fast_mean_speed": 0.2869666666666667,
+    "paired_wall_speedup": [
+      1.0512602927962296,
+      1.0716521547456246,
+      0.4830941256346313
+    ],
+    "compiler_speed_gain_percent": -12.731880385200201,
+    "baseline_mean_speed_earlier_run": 0.29023333333333334
+  },
+  "pgo": {
+    "warmup_sim_s": 2,
+    "measured_sim_s": 10,
+    "model_threads": 1,
+    "order_per_platform": [
+      [
+        "off",
+        "on"
+      ],
+      [
+        "on",
+        "off"
+      ],
+      [
+        "off",
+        "on"
+      ]
+    ],
+    "source_sha256": {
+      "native/CMakeLists.txt": "17dfba31be93c691686e716ba70544f6c3d88e8c66bb0753ee96755727ac2cea",
+      "scripts/native-pgo.ps1": "470b957c6318d8dc490edadf5103bf7e94091d9e026fc25bd5eddd162112c91f",
+      "src/main/scala/famisoc/ppu/PpuCore.scala": "31168daa4419ad8510e26a7b8577a196cb8215c654f7a713221e749301585bfa",
+      "src/main/scala/famisoc/cpu/CpuDecoder.scala": "3b3e92dff26e3dabfa28ef2a1559c3f8c204d3bac047842c3c7f8eb1086952d1"
+    },
+    "windows": {
+      "off": [
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 31.333122,
+          "speed": 0.3192,
+          "model_s": 31.229522,
+          "pcm_s": 0.002124,
+          "frame_s": 0.099583,
+          "load_s": 0.009498,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 50.902,
+          "frame_p95_ms": 55.103,
+          "render_s": 0.0
+        },
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 31.190763,
+          "speed": 0.3206,
+          "model_s": 31.087014,
+          "pcm_s": 0.002135,
+          "frame_s": 0.09974,
+          "load_s": 0.009794,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 50.849,
+          "frame_p95_ms": 54.717,
+          "render_s": 0.0
+        },
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 31.029864,
+          "speed": 0.3223,
+          "model_s": 30.927378,
+          "pcm_s": 0.002139,
+          "frame_s": 0.098773,
+          "load_s": 0.009215,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 50.799,
+          "frame_p95_ms": 54.675,
+          "render_s": 0.0
+        }
+      ],
+      "off_mean_speed": 0.3207,
+      "on": [
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 29.01835,
+          "speed": 0.3446,
+          "model_s": 28.911139,
+          "pcm_s": 0.002243,
+          "frame_s": 0.102403,
+          "load_s": 0.008537,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 48.203,
+          "frame_p95_ms": 50.706,
+          "render_s": 0.0
+        },
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 28.972936,
+          "speed": 0.3451,
+          "model_s": 28.866973,
+          "pcm_s": 0.002309,
+          "frame_s": 0.101549,
+          "load_s": 0.008622,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 47.043,
+          "frame_p95_ms": 51.075,
+          "render_s": 0.0
+        },
+        {
+          "rom_crc32": "4eb9a90f",
+          "threads": 1,
+          "sim_s": 10.0,
+          "wall_s": 29.32085,
+          "speed": 0.3411,
+          "model_s": 29.214534,
+          "pcm_s": 0.002232,
+          "frame_s": 0.102105,
+          "load_s": 0.008598,
+          "frames": 601,
+          "samples": 480000,
+          "underruns": 0,
+          "frame_p50_ms": 46.677,
+          "frame_p95_ms": 51.722,
+          "render_s": 0.0
+        }
+      ],
+      "on_mean_speed": 0.3436,
+      "gain_percent": 7.140629872154669,
+      "paired_wall_speedup": [
+        1.0797692494576707,
+        1.0765482310802053,
+        1.05828664585099
+      ],
+      "model_sha256": "37b204f161bee690604011cb709642ae28b9eeecce8d2c14f832c1899a9b5553",
+      "training": {
+        "rom_sha256": [
+          {
+            "Path": "E:\\projects\\github.com\\dsh0416\\famisoc\\build\\native\\windows-x64\\pgo\\2BB1AB3C6A72441B\\roms\\sprites-8x16-h.nes",
+            "Hash": "D7FEF86A127B1E26B9009607A8EFBB762AD836C9CB3605FFAA0231B42CAD0207"
+          },
+          {
+            "Path": "E:\\projects\\github.com\\dsh0416\\famisoc\\build\\native\\windows-x64\\pgo\\2BB1AB3C6A72441B\\roms\\sprites-8x16-v.nes",
+            "Hash": "1A57FEA1C43B56F8AF92308560A35C120376DDABA3A6D6EF1F44D2090B9054EE"
+          },
+          {
+            "Path": "E:\\projects\\github.com\\dsh0416\\famisoc\\build\\native\\windows-x64\\pgo\\2BB1AB3C6A72441B\\roms\\sprites-8x8-h.nes",
+            "Hash": "DF59651C0CB0C3BCA3FE4933070A3270A8DD086206263F5FC01CAA19BBA15127"
+          },
+          {
+            "Path": "E:\\projects\\github.com\\dsh0416\\famisoc\\build\\native\\windows-x64\\pgo\\2BB1AB3C6A72441B\\roms\\sprites-8x8-v.nes",
+            "Hash": "535AC0250B69B90BE7DF6F2DE6309B613E6BB0E7893B8934258D576304447533"
+          }
+        ],
+        "training_s": 48.9375748,
+        "library_sha256": "37B204F161BEE690604011CB709642AE28B9EEECCE8D2C14F832C1899A9B5553",
+        "model_threads": 1,
+        "training_sim_s": 5,
+        "profile_files": 6,
+        "compiler": "D:/Program Files/Microsoft Visual Studio/18/Community/VC/Tools/MSVC/14.51.36231/bin/Hostx64/x64/cl.exe",
+        "optimize_s": 12.3678739,
+        "generate_s": 15.233828,
+        "key": "2BB1AB3C6A72441BFFE954EF1504DA6FB55F50FB9E6BEF2C08AADCFFC9D54946"
+      }
+    }
+  }
+}

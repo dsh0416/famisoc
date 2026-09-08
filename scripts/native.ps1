@@ -3,6 +3,7 @@
 param(
     [ValidateSet('prepare','build','test','run','benchmark')] [string] $Action = 'build',
     [ValidateRange(1,8)] [int] $VerilatorThreads = 1,
+    [switch] $NoPgo,
     [Parameter(ValueFromRemainingArguments)] [string[]] $SimulatorArgs = @()
 )
 . "$PSScriptRoot/native-common.ps1"
@@ -36,7 +37,7 @@ try {
     & $smokeExe
     if ($LASTEXITCODE -ne 0) { throw 'Native toolchain smoke failed' }
     $model = "$native/model-$VerilatorThreads"
-    $options = @('-DCMAKE_BUILD_TYPE=Release', "-DCMAKE_PREFIX_PATH=$prefix", "-DRTL_DIR=$rtl", "-DMODEL_THREADS=$VerilatorThreads")
+    $options = @('-DCMAKE_BUILD_TYPE=Release', "-DCMAKE_PREFIX_PATH=$prefix", "-DRTL_DIR=$rtl", "-DMODEL_THREADS=$VerilatorThreads", '-DSIMULATOR_PGO=OFF')
     if ($IsWindows) { $options += @('-A','x64') }
     Invoke-CMake -S native -B $model @options
     Invoke-CMake --build $model --config Release --parallel $jobs
@@ -47,6 +48,9 @@ try {
     if ($IsWindows) { Copy-Item "$prefix/bin/SDL3.dll" "$native/app/bin/SDL3.dll" -Force }
     Write-Host "Native build/cache: $($watch.Elapsed.TotalSeconds.ToString('F3')) s"
     $exe = Join-Path $native $(if ($IsWindows) { 'app/bin/famisoc.exe' } else { 'app/bin/famisoc' })
+    if (!$NoPgo) {
+        & "$PSScriptRoot/native-pgo.ps1" -VerilatorThreads $VerilatorThreads -RtlDirectory $rtl -BaseModelDirectory $model
+    }
     if ($Action -eq 'test') {
         & zig build --cache-dir $zigCache --build-file native/build.zig "-Dnative-prefix=$prefix" "-Dmodel-prefix=$native/app" test
         if ($LASTEXITCODE -ne 0) { throw 'Zig unit tests failed' }

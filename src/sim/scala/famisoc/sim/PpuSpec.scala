@@ -179,6 +179,39 @@ class PpuSpec extends AnyFlatSpec with ChiselSim with PeekPokeAPI {
     }
   }
 
+  "PPU palette selectors" should "preserve every physical entry, CPU aliases and reset values" in {
+    simulate(new PpuCore(inspector = true)) { dut =>
+      dut.io.enable.poke(false)
+      dut.io.cpu.address.poke(0x2000); dut.io.cpu.writeData.poke(0)
+      dut.io.cpu.read.poke(false); dut.io.cpu.write.poke(false)
+      dut.io.memory.readData.poke(0); dut.io.inspectAddress.get.poke(0)
+      dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
+      def write(register: Int, value: Int): Unit = {
+        dut.io.cpu.address.poke(0x2000 + register); dut.io.cpu.writeData.poke(value)
+        dut.io.cpu.write.poke(true); dut.clock.step(); dut.io.cpu.write.poke(false)
+      }
+      def address(index: Int): Unit = { write(6, 0x3f); write(6, index) }
+      def physical(index: Int): Int = if ((index & 0x13) == 0x10) index & 15 else index
+      val expected = Array.fill(32)(0)
+      for (index <- 0 until 32) {
+        val value = (index * 7 + 3) & 63
+        address(index); write(7, value)
+        expected(physical(index)) = value
+      }
+      for (index <- 0 until 32) {
+        dut.io.inspectAddress.get.poke(index)
+        dut.io.inspectData.get.expect(expected(index))
+        address(index); dut.io.cpu.address.poke(0x2007); dut.io.cpu.read.poke(true)
+        assert((dut.io.cpu.readData.peek().litValue.toInt & 63) == expected(physical(index)))
+        dut.clock.step(); dut.io.cpu.read.poke(false)
+      }
+      dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
+      for (index <- 0 until 32) {
+        dut.io.inspectAddress.get.poke(index); dut.io.inspectData.get.expect(0)
+      }
+    }
+  }
+
   "PPU framebuffer writer" should "publish only a complete converted raster" in {
     val framebuffer = new FrameBuffer
     val writer = new PpuFrameWriter(framebuffer)

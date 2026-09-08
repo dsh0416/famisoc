@@ -1,8 +1,12 @@
 #requires -Version 7.0
-param([string] $Reference = 'generated/native-reference')
+param(
+    [string] $Reference = 'generated/native-reference',
+    [string] $Executable = ''
+)
 . "$PSScriptRoot/native-common.ps1"
 $referencePath = (Resolve-Path $Reference).Path
-$exe = Join-Path $native $(if($IsWindows) { 'app/bin/famisoc.exe' } else { 'app/bin/famisoc' })
+$exe = if ($Executable) { (Resolve-Path -LiteralPath $Executable).Path }
+    else { Join-Path $native $(if($IsWindows) { 'app/bin/famisoc.exe' } else { 'app/bin/famisoc' }) }
 $output = Join-Path $native 'comparison'
 New-Item -ItemType Directory -Force $output | Out-Null
 $roms = @(Get-ChildItem -LiteralPath $referencePath -Filter '*.nes')

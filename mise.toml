@@ -79,6 +79,10 @@ run = "pwsh -File scripts/native.ps1 -Action build"
 description = "Native toolchain smoke, Zig unit tests and model integration"
 run = "pwsh -File scripts/native.ps1 -Action test"
 
+[tasks."native:pgo"]
+description = "Build, train and cache the PGO native simulator"
+run = "pwsh -File scripts/native.ps1 -Action build"
+
 [tasks."native:reference"]
 description = "Generate old fast-harness differential reference outputs (ChiselSim)"
 run = "sbt \"Sim/runMain famisoc.sim.NativeReference\""
