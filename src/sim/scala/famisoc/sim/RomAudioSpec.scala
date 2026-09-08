@@ -3,6 +3,7 @@ package famisoc.sim
 import chisel3._
 import chisel3.simulator.scalatest.ChiselSim
 import java.nio.file.{Files, Paths}
+import javax.imageio.ImageIO
 import org.scalatest.flatspec.AnyFlatSpec
 
 object AudioTestRom {
@@ -98,8 +99,9 @@ class FastRomAudioSpec extends AnyFlatSpec with ChiselSim {
   "Fast ROM audio path" should "preserve CPU/APU execution while compressing idle master clocks" in {
     for (banks <- 1 to 2) {
       val rom = NromImage.parse(AudioTestRom.bytes(banks))
-      val hex = rom.writePrgHex(Paths.get("generated/rom-audio-fast-test"))
-      simulate(new FastRomAudioHarness(rom.prg.length, hex.toString),
+      val directory = Paths.get("generated/rom-audio-fast-test")
+      val prgHex = rom.writePrgHex(directory); val chrHex = rom.writeChrHex(directory)
+      simulate(new FastRomAudioHarness(rom.prg.length, prgHex.toString, chrHex.toString, rom.vertical),
         settings = AudioSimulation.fastSettings[FastRomAudioHarness]) { dut =>
         val result = FastRomAudioRendering.render(dut, 4800,
           Paths.get(s"generated/audio/test-fast-nrom$banks.apu.csv"))
@@ -110,6 +112,12 @@ class FastRomAudioSpec extends AnyFlatSpec with ChiselSim {
         assert(!result.samples.exists(s => s == Short.MinValue || s == Short.MaxValue))
         val loop = if (banks == 1) 0xc00a else 0x800a
         assert(result.pc >= loop && result.pc <= loop + 2)
+        if (banks == 1) {
+          val frame = Paths.get("generated/video/test-fast-nrom.png")
+          PpuFrameCapture.writeNext(dut, frame)
+          val image = ImageIO.read(frame.toFile)
+          assert(image.getWidth == 256 && image.getHeight == 240)
+        }
       }
     }
   }

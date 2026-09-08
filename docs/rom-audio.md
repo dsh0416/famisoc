@@ -1,4 +1,4 @@
-# ROM 音频仿真（PPU 实现前）
+# ROM 音频仿真
 
 `RomAudio` 用现有 Chisel CPU、DMA、RAM、APU 和 PCM RTL 执行 NROM 游戏，
 通过 Verilator 批量采样，再用 LWJGL 3 / OpenAL 播放 48 kHz 单声道 16-bit PCM。
@@ -45,14 +45,14 @@ WSLg 音频需可用的 PulseAudio 服务；无声卡的 CI 使用 `--no-play`�
 
 - 支持严格校验的 iNES/NES 2.0 NTSC Mapper 0、16/32 KiB PRG + 8 KiB CHR。
   不支持 trainer、存档、电池、四屏、其他 mapper/子 mapper、PAL 或 CHR RAM。
-- CHR 被解析和校验，但尚不送入任何渲染器。
-- `AudioPpuStub` **只在仿真中**提供 341×262 的帧计数、VBlank、PPUCTRL.7、
+- 默认桌面 simulator 的快速路径把 CHR ROM 和 2 KiB CIRAM 接入真实 `PpuCore`，输出背景与精灵合成帧。
+- 严格主时钟音频回归中的 `AudioPpuStub` **只在仿真中**提供 341×262 的帧计数、VBlank、PPUCTRL.7、
   PPUSTATUS 读清除和简化的 I/O latch。没有 VRAM/OAM、PPUDATA 读缓存、sprite-zero-hit、
   奇数帧跳点、寄存器竞态或真实画面，不能证明完整游戏兼容性。
 - 手柄固定为无按键；不会暗中按 Start、跳转游戏音频例程或直接伪造 APU 写入。
   ROM 在标题等待时可以合法静音。遇到静音先看 trace，不应靠测试音冒充游戏音乐。
 - 现有 CPU 非官方指令、DMC 播放/DMA 的限制仍然适用。
-- 后续真实 PPU 替换 stub，输出像素/音频到前端；继续保留无窗口回归。
+- 后续为严格主时钟 harness 换入真实 PPU；继续保留无窗口回归。
 
 ## 回归
 

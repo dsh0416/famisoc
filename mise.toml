@@ -61,12 +61,12 @@ description = "Play a short synthetic tone through LWJGL/OpenAL (no Verilator ne
 run = "sbt \"Sim/runMain famisoc.sim.RomAudio --self-test\""
 
 [tasks.simulator]
-description = "Open the simulator: load a ROM, run CPU/APU and automatically play its audio"
+description = "Open the live simulator: continuously run CPU/APU/PPU, video and audio"
 run = "sbt \"Sim/runMain famisoc.sim.Simulator\""
 
 [tasks."sim:video"]
 description = "Headless framebuffer, viewport and ROM desktop input regression"
-run = "sbt \"Sim/testOnly famisoc.sim.FrameBufferSpec famisoc.sim.SimulatorDesktopSpec\""
+run = "sbt \"Sim/testOnly famisoc.sim.FrameBufferSpec famisoc.sim.PpuSpec famisoc.sim.SimulatorDesktopSpec\""
 
 [tasks."video:device"]
 description = "Open and verify actual GLFW/OpenGL output, resizing and close/reopen"

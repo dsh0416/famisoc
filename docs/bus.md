@@ -50,7 +50,7 @@ DMA 期间 CPU 状态冻结，公共时钟、PPU enable 和 APU enable 不停顿
 | CPU 地址 | 读 | 写 |
 | --- | --- | --- |
 | `$0000–$1FFF` | 内部 RAM | 内部 RAM |
-| `$2000–$3FFF` | PPU 预留端口 | PPU 预留端口 |
+| `$2000–$3FFF` | `PpuCore` 寄存器端口 | `PpuCore` 寄存器端口 |
 | `$4000–$4013` | open bus | APU（未实现寄存器由 APU 忽略） |
 | `$4014` | open bus | `oamDmaWrite` 页请求脉冲 |
 | `$4015` | APU 状态 | APU 声道使能 |
@@ -72,7 +72,8 @@ RAM 上电内容未定义，测试和程序必须先写再读；复位不清除 
 PPU 端口把镜像地址规范到 `$2000 | (address & 7)`。手柄和卡带端口保留完整地址。
 每个 `DevicePort` 都输出 `address/writeData/read/write`，输入 `readData/readMask`。
 读数据按位提供驱动掩码，未连接设备必须将两个输入都接零；即使未选设备意外提供
-非零响应，路由器也不会采纳。PPU 自身的 I/O latch 和寄存器副作用属于未来 PPU 实现。
+非零响应，路由器也不会采纳。`FamiConsole` 已把该端口连接到 `PpuCore`；
+保留独立端口的 `FamiSoC`/`BusSoC` 仍可用于聚焦总线测试。
 
 `oamDmaWrite` 表示 `$4014` 写入事件，同边沿的 `oamDmaPage` 是页号。
 `FamiSoC` 中的 `OamDma` 锁存该请求，完成一个 halt 周期、必要的奇偶对齐周期，随后交替执行

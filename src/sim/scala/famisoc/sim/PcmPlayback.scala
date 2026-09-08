@@ -3,6 +3,8 @@ package famisoc.sim
 import java.nio.{ByteBuffer, ByteOrder, IntBuffer}
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
+import java.util.concurrent.{ArrayBlockingQueue, CountDownLatch, TimeUnit}
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicReference}
 import org.lwjgl.openal.{AL, ALC}
 import org.lwjgl.openal.AL10._
 import org.lwjgl.openal.ALC10._
@@ -39,8 +41,8 @@ object PcmWave {
   }
 }
 
-/** LWJGL/OpenAL, bounded four-buffer queue. All calls stay on the context thread.
-  * This first milestone pre-renders RTL audio so slow simulation cannot underrun.
+/** Offline LWJGL/OpenAL playback for WAV/rendering diagnostics. All calls stay
+  * on the context thread; the desktop simulator uses PcmStream below.
   */
 object PcmPlayback {
   def play(samples: Array[Short], cancelled: () => Boolean = () => false): Unit = {
@@ -95,5 +97,98 @@ object PcmPlayback {
       if (context != 0) { alcMakeContextCurrent(0); alcDestroyContext(context) }
       if (device != 0) alcCloseDevice(device)
     }
+  }
+}
+
+/** Incremental OpenAL sink used by the live simulator. The owning thread keeps
+  * the OpenAL context for the whole ROM session; an empty queue is an underrun,
+  * not end-of-stream, so a slower-than-real-time RTL producer can continue.
+  */
+final class PcmStream(cancelled: () => Boolean = () => false) extends AutoCloseable {
+  private val chunks = new ArrayBlockingQueue[Array[Short]](8)
+  private val ending = new AtomicBoolean(false)
+  private val started = new CountDownLatch(1)
+  private val failure = new AtomicReference[Throwable]()
+  private val thread = new Thread(() => run(), "simulator-audio")
+  thread.setDaemon(true)
+  thread.start()
+
+  private def checkFailure(): Unit = Option(failure.get()).foreach(throw _)
+  private def checkAl(): Unit = {
+    val error = alGetError()
+    require(error == AL_NO_ERROR, f"OpenAL error 0x$error%04x")
+  }
+
+  private def run(): Unit = {
+    var device = 0L; var context = 0L; var source = 0
+    val buffers = mutable.ArrayBuffer.empty[Int]
+    try {
+      device = alcOpenDevice(null.asInstanceOf[ByteBuffer])
+      require(device != 0, "No OpenAL output device")
+      val capabilities = ALC.createCapabilities(device)
+      context = alcCreateContext(device, null.asInstanceOf[IntBuffer])
+      require(context != 0 && alcMakeContextCurrent(context), "Cannot create/make current OpenAL context")
+      AL.createCapabilities(capabilities)
+      source = alGenSources(); checkAl()
+      for (_ <- 0 until 4) { buffers += alGenBuffers(); checkAl() }
+      alSourcef(source, AL_GAIN, 0.5f); checkAl()
+      println(s"OpenAL live output: ${alcGetString(device, ALC_DEVICE_SPECIFIER)}; 48 kHz mono, gain 0.5")
+      started.countDown()
+
+      val free = mutable.Queue.from(buffers)
+      val block = ByteBuffer.allocateDirect(4096 * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
+      var queued = 0
+      while ((!ending.get() || !chunks.isEmpty || queued > 0) && !cancelled()) {
+        val processed = alGetSourcei(source, AL_BUFFERS_PROCESSED); checkAl()
+        for (_ <- 0 until processed) {
+          free.enqueue(alSourceUnqueueBuffers(source)); checkAl(); queued -= 1
+        }
+        var filling = true
+        while (free.nonEmpty && filling) {
+          val samples = chunks.poll()
+          if (samples == null) filling = false
+          else {
+            block.clear(); block.put(samples); block.flip()
+            val buffer = free.dequeue()
+            alBufferData(buffer, AL_FORMAT_MONO16, block, PcmWave.sampleRate); checkAl()
+            alSourceQueueBuffers(source, buffer); checkAl(); queued += 1
+          }
+        }
+        if (queued > 0 && alGetSourcei(source, AL_SOURCE_STATE) != AL_PLAYING) {
+          alSourcePlay(source); checkAl()
+        }
+        if (processed == 0) Thread.sleep(2)
+      }
+    } catch {
+      case t: Throwable => failure.compareAndSet(null, t); started.countDown()
+    } finally {
+      if (source != 0) { alSourceStop(source); alDeleteSources(source) }
+      buffers.foreach(alDeleteBuffers)
+      if (context != 0) { alcMakeContextCurrent(0); alcDestroyContext(context) }
+      if (device != 0) alcCloseDevice(device)
+    }
+  }
+
+  def submit(samples: Array[Short]): Unit = {
+    require(samples.nonEmpty && samples.length <= 4096, "Live PCM chunks must contain 1..4096 samples")
+    started.await()
+    checkFailure()
+    while (!chunks.offer(samples.clone(), 100, TimeUnit.MILLISECONDS)) {
+      checkFailure()
+      if (cancelled() || ending.get()) return
+    }
+  }
+
+  def finish(): Unit = {
+    ending.set(true)
+    thread.join(10000)
+    require(!thread.isAlive, "Live OpenAL drain timed out")
+    checkFailure()
+  }
+
+  override def close(): Unit = {
+    ending.set(true)
+    thread.join(10000)
+    if (thread.isAlive) thread.interrupt()
   }
 }

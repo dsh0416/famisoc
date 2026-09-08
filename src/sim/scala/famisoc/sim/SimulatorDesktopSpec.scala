@@ -9,10 +9,11 @@ class SimulatorDesktopSpec extends AnyFlatSpec {
     assert(options.rom.get.toString.contains("Donkey Kong"))
     assert(options.seconds == 1 && options.scale == 2 && options.verilatorThreads == 1)
     assert(DesktopOptions.parse(Array("--verilator-threads", "8")).verilatorThreads == 8)
-    assert(DesktopOptions.parse(Array.empty).rom.isEmpty)
-    for (args <- Seq(Array("--wav", "a.wav"), Array("--seconds", "NaN"), Array("--seconds", "0"),
+    assert(DesktopOptions.parse(Array.empty).rom.isEmpty && DesktopOptions.parse(Array.empty).seconds == 0)
+    for (args <- Seq(Array("--wav", "a.wav"), Array("--seconds", "NaN"), Array("--seconds", "-1"),
       Array("--rom"), Array("--scale", "0"), Array("--verilator-threads", "0"), Array("--exit-when-done")))
       intercept[IllegalArgumentException](DesktopOptions.parse(args))
+    intercept[IllegalArgumentException](DesktopOptions.parse(Array("--rom", "test.nes", "--exit-when-done")))
   }
   "Backend paths" should "quote spaces and apostrophes without evaluating shell input" in {
     assert(SimulatorBackend.wslPath("E:\\some folder\\test.nes") == "/mnt/e/some folder/test.nes")

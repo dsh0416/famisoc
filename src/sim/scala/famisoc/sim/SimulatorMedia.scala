@@ -22,7 +22,7 @@ object SimulatorBackend {
   def command(root: Path, rom: Path, output: Path, cancel: Path, seconds: Double, threads: Int): Launch = {
     require(threads >= 1 && threads <= 8)
     val args = Seq("famisoc.sim.SimulatorRomWorker", cancel.toAbsolutePath.toString,
-      rom.toAbsolutePath.toString, "--seconds", seconds.toString, "--out", output.toAbsolutePath.toString, "--no-play")
+      rom.toAbsolutePath.toString, "--seconds", seconds.toString, "--out", output.toAbsolutePath.toString)
     val cp = System.getProperty("java.class.path")
     if (System.getProperty("os.name").startsWith("Windows")) {
       val linuxCp = cp.split(java.util.regex.Pattern.quote(java.io.File.pathSeparator)).map(p => wslPath(Paths.get(p).toAbsolutePath.toString)).mkString(":")
@@ -63,17 +63,19 @@ object SimulatorRomWorker {
       System.exit(130)
     }, "rom-cancel-watcher")
     watcher.setDaemon(true); watcher.start()
-    FastRomAudio.main(args.drop(1))
+    FastRomLive.main(args.drop(1))
   }
 }
 
 /** One serial ROM worker; no GL/GLFW calls here. Loading another ROM cancels
-  * the old job before running the new one. Audio is always produced by CPU/APU RTL.
+  * the old job before running the new one. Media is always produced by RTL.
   */
 final class SimulatorMedia(root: Path, seconds: Double, verilatorThreads: Int = 1) extends AutoCloseable {
-  require(seconds.isFinite && seconds > 0 && seconds <= 120)
+  require(seconds.isFinite && seconds >= 0 && seconds <= 120)
   require(verilatorThreads >= 1 && verilatorThreads <= 8)
   val state = new AtomicReference(MediaState())
+  val videoFrame = new AtomicReference[Array[Int]]()
+  val videoSerial = new AtomicLong()
   private[sim] val diagnosticDirectory = new AtomicReference[Path]()
   private val generation = new AtomicLong()
   private final class Job {
@@ -93,6 +95,7 @@ final class SimulatorMedia(root: Path, seconds: Double, verilatorThreads: Int = 
     val id = generation.incrementAndGet()
     val job = new Job; active = Some(job)
     val absolute = path.toAbsolutePath.normalize()
+    videoFrame.set(null); videoSerial.incrementAndGet()
     lastRom = Some(absolute)
     state.set(MediaState("Loading", absolute.getFileName.toString, absolute.toString, busy = true))
     executor.submit(new Runnable { override def run(): Unit = {
@@ -104,50 +107,74 @@ final class SimulatorMedia(root: Path, seconds: Double, verilatorThreads: Int = 
         if (job.cancelled.get()) return
         require(Files.isRegularFile(absolute), s"File not found: $absolute")
         val extension = name.toLowerCase(java.util.Locale.ROOT)
-        require(extension.endsWith(".nes"), "Choose a .nes ROM; simulator audio comes from its CPU/APU execution")
-        val audio = {
-          val image = NromImage.read(absolute)
-          val sessions = root.resolve("build/simulator")
-          Files.createDirectories(sessions)
-          val directory = Files.createTempDirectory(sessions, "rom-")
-          diagnosticDirectory.set(directory)
-          val rom = directory.resolve("game.nes")
-          Files.copy(absolute, rom)
-          val output = directory.resolve("audio.wav")
-          val cancel = directory.resolve("cancel")
-          job.cancelFile = Some(cancel)
-          if (job.cancelled.get()) { job.stop(); return }
-          publish(MediaState("Compiling RTL", name, f"NROM CRC32 ${image.crc32}%08X; preparing $seconds%.1f s", busy = true))
-          val command = SimulatorBackend.command(root, rom, output, cancel, seconds, verilatorThreads)
-          val builder = new ProcessBuilder(command.arguments.asJava).directory(root.toFile).redirectErrorStream(true)
-          command.environment.foreach { case (key, value) => builder.environment().put(key, value) }
-          val process = builder.start()
-          val tail = scala.collection.mutable.Queue.empty[String]
-          val log = Files.newBufferedWriter(directory.resolve("render.log"))
-          try {
-            try command.script.foreach(s => process.getOutputStream.write(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
-            finally process.getOutputStream.close()
-            val lines = scala.io.Source.fromInputStream(process.getInputStream, "UTF-8")
-            try lines.getLines().foreach { line =>
-              log.write(line); log.newLine(); log.flush()
-              tail.enqueue(line); if (tail.size > 12) tail.dequeue()
-              if (line.startsWith("FAST RTL ")) publish(MediaState("Running CPU/APU", name, line, busy = true))
-              println(line)
-            } finally lines.close()
-            val code = process.waitFor()
-            if (job.cancelled.get()) return
-            require(code == 0, s"ROM render failed ($code). See ${directory.resolve("render.log")}: ${tail.mkString(" | ")}")
-          } finally {
-            log.close()
-            if (process.isAlive) { job.stop(); if (!process.waitFor(5, TimeUnit.SECONDS)) process.destroyForcibly() }
-          }
-          output
+        require(extension.endsWith(".nes"), "Choose a .nes ROM; video/audio come from RTL execution")
+        val image = NromImage.read(absolute)
+        val sessions = root.resolve("build/simulator")
+        Files.createDirectories(sessions)
+        val directory = Files.createTempDirectory(sessions, "rom-")
+        diagnosticDirectory.set(directory)
+        val rom = directory.resolve("game.nes")
+        Files.copy(absolute, rom)
+        val output = directory.resolve("live-session")
+        val cancel = directory.resolve("cancel")
+        job.cancelFile = Some(cancel)
+        if (job.cancelled.get()) { job.stop(); return }
+        val duration = if (seconds == 0) "continuous" else f"limit $seconds%.1f emulated seconds"
+        publish(MediaState("Compiling RTL", name, f"NROM CRC32 ${image.crc32}%08X; $duration", busy = true))
+        val command = SimulatorBackend.command(root, rom, output, cancel, seconds, verilatorThreads)
+        val builder = new ProcessBuilder(command.arguments.asJava).directory(root.toFile).redirectErrorStream(true)
+        command.environment.foreach { case (key, value) => builder.environment().put(key, value) }
+        val process = builder.start()
+        val tail = scala.collection.mutable.Queue.empty[String]
+        val log = Files.newBufferedWriter(directory.resolve("render.log"))
+        var pcmStream: PcmStream = null
+        def artifact(line: String, kind: String, extension: String): Path = {
+          val fields = line.split(" ", 3)
+          require(fields.length == 3 && fields(0) == kind && fields(1).forall(_.isDigit) &&
+            fields(2).matches(s"[a-z]+-[0-9]+\\.$extension"), s"Invalid $kind protocol line")
+          val path = directory.resolve(fields(2)).normalize()
+          require(path.getParent == directory, s"Invalid $kind artifact path")
+          path
+        }
+        try {
+          try command.script.foreach(s => process.getOutputStream.write(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+          finally process.getOutputStream.close()
+          val lines = scala.io.Source.fromInputStream(process.getInputStream, "UTF-8")
+          try lines.getLines().foreach { line =>
+            log.write(line); log.newLine(); log.flush()
+            tail.enqueue(line); if (tail.size > 12) tail.dequeue()
+            if (line.startsWith("LIVE_START")) publish(MediaState("Running live RTL", name, "Waiting for first complete PPU frame", busy = true))
+            if (line.startsWith("LIVE ")) publish(MediaState("Running live RTL", name, line.stripPrefix("LIVE "), busy = true))
+            if (line.startsWith("FRAME ") && id == generation.get() && !job.cancelled.get()) {
+              val path = artifact(line, "FRAME", "rgb")
+              val bytes = Files.readAllBytes(path)
+              require(bytes.length == 256 * 240 * 3, "Invalid PPU frame artifact")
+              val pixels = Array.tabulate(256 * 240) { index =>
+                ((bytes(index * 3) & 255) << 16) | ((bytes(index * 3 + 1) & 255) << 8) | (bytes(index * 3 + 2) & 255)
+              }
+              Files.deleteIfExists(path)
+              videoFrame.set(pixels); videoSerial.incrementAndGet()
+            }
+            if (line.startsWith("AUDIO ") && id == generation.get() && !job.cancelled.get()) {
+              val path = artifact(line, "AUDIO", "wav")
+              val samples = PcmWave.read(path)
+              Files.deleteIfExists(path)
+              if (pcmStream == null) pcmStream = new PcmStream(() => job.cancelled.get())
+              pcmStream.submit(samples)
+            }
+            println(line)
+          } finally lines.close()
+          val code = process.waitFor()
+          if (job.cancelled.get()) return
+          require(code == 0, s"ROM live worker failed ($code). See ${directory.resolve("render.log")}: ${tail.mkString(" | ")}")
+          if (pcmStream != null) pcmStream.finish()
+        } finally {
+          if (pcmStream != null) pcmStream.close()
+          log.close()
+          if (process.isAlive) { job.stop(); if (!process.waitFor(5, TimeUnit.SECONDS)) process.destroyForcibly() }
         }
         if (job.cancelled.get()) return
-        val samples = PcmWave.read(audio)
-        publish(MediaState("Playing APU output", name, f"${samples.length / 48000.0}%.2f s from ROM / 48 kHz", busy = true))
-        PcmPlayback.play(samples, () => job.cancelled.get())
-        publish(MediaState("Playback finished", name, "Restart ROM or open another ROM"))
+        publish(MediaState("Simulation finished", name, "Configured emulated-time limit reached"))
       } catch {
         case NonFatal(e) => publish(MediaState("Error", name, Option(e.getMessage).getOrElse(e.toString)))
       }

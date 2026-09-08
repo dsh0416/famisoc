@@ -7,10 +7,10 @@
 以及 `$4011` DAC 电平。Chisel 内完成非线性混音、抗混叠重采样和 48 kHz / 16-bit 单声道 PCM 输出。
 可用带周期时间戳的寄存器访问驱动，无需 CPU 指令执行。
 `FamiSoC` 已集成逐周期 2A03 CPU、ALU、OAM DMA 仲裁、CPU 地址总线、
-2 KiB 同步 RAM/镜像和完整 APU 音频链路；PPU、手柄和卡带提供预留端口。
+2 KiB 同步 RAM/镜像和完整 APU 音频链路；`FamiConsole` 再集成 PPU 寄存器、背景/精灵逐 dot 渲染与原生像素输出。
 CPU 实现见 [CPU 文档](docs/cpu.md)，总线接口见 [总线文档](docs/bus.md)。
 总线在每个 CPU 周期中段锁存请求，为 Block RAM 同步读取留出时间，周期末完成访问。
-**PPU、DMC 播放/DMA、手柄和卡带尚未实现，仍不能运行完整游戏。**
+**DMC 播放/DMA、手柄和通用 mapper 尚未实现，仍不能完整运行游戏。**
 
 ## 工具链
 
@@ -66,8 +66,8 @@ Maven 版本范围也可能包含预发布版本：当前库锁解析到 ScalaTe
 | `mise run sim` | 运行全部 RTL 验证 |
 | `mise run audio` | 单独渲染 1 秒 APU WAV 示例 |
 | `mise run audio:device` | 用 LWJGL/OpenAL 播放设备测试音，无需 Verilator |
-| `mise run sim:rom-audio` | 验证 NROM 启动、音频用 PPU 替身、ROM → APU → PCM 链路 |
-| `mise run simulator` | 加载 ROM，后台运行 CPU/APU 并自动播放音频；PPU 未接入 |
+| `mise run sim:rom-audio` | 验证 NROM 启动、严格音频路径及快速 CPU/APU/PPU → PCM/帧链路 |
+| `mise run simulator` | 持续运行 NROM CPU/APU/PPU，逐帧显示背景/精灵并流式播放音频 |
 | `mise run sim:video` | 无窗口验证双缓冲、完整帧发布和缩放 |
 | `mise run video:device` | 实际创建窗口并验证颜色、方向、帧更新、缩放和资源释放 |
 
@@ -82,10 +82,10 @@ Windows 可直接执行 `mise run check`；运行 RTL 仿真时，在同一仓�
 仓库不维护 C++、Python 或手写 SystemVerilog testbench。
 输出为 `generated/audio/apu-demo.wav`（1 秒）和
 `generated/audio/apu-demo-dac.csv`（DAC 跳变后的逐周期时间戳）。
-ROM 音频加载、LWJGL 播放、Windows/WSL 使用方法及 PPU 替身限制见
-[ROM 音频仿真](docs/rom-audio.md)。第一版先渲染再播放，不含画面或输入。
-[Simulator 窗口](docs/simulator-video.md) 现在支持选择/拖入 ROM，并自动执行 CPU/APU 和播放输出，
-无需另行加载 WAV；PPU 未接入时显示运行状态。`--video-test` 仅用于单独验证显示。
+ROM 加载、LWJGL 播放、Windows/WSL 使用方法及当前 PPU 限制见
+[ROM 音频仿真](docs/rom-audio.md)。独立 `RomAudio` 工具仍用于离线音频回归。
+[Simulator 窗口](docs/simulator-video.md) 支持选择/拖入 ROM，并持续执行 CPU/APU/PPU、逐帧显示和流式播放，
+无需另行加载 WAV；PPU 合成的背景与精灵会显示在窗口中。`--video-test` 仅用于单独验证显示。
 详细寄存器接口、Triangle 阶梯行为、PCM 滤波及 trace 回放格式见 [APU 文档](docs/apu.md)。
 PCM 使用同步系数 ROM 和循环历史 RAM。生成的 `filelist.f` 包含 ROM 初始化开关；
 综合时需同时保留 `generated/rom/pcm-fir.hex`，移动仓库或切换操作系统后重新生成 RTL。

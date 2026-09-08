@@ -12,4 +12,11 @@ class ElaborationSpec extends AnyFlatSpec with Matchers {
       chirrtl should include(port)
     }
   }
+  "FamiConsole" should "elaborate the PPU memory and native pixel interfaces" in {
+    val chirrtl = ChiselStage.emitCHIRRTL(new FamiConsole)
+    chirrtl should include("module FamiConsole")
+    Seq("PpuCore", "ppuMemory", "pixel", "frameStart", "frameEnd", "ppuDebug").foreach { port =>
+      chirrtl should include(port)
+    }
+  }
 }

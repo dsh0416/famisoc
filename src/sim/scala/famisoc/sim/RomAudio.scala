@@ -62,9 +62,12 @@ object RomAudio extends ChiselSim {
   private val usage = "RomAudio <game.nes> [--seconds 10] [--out generated/audio/rom.wav] [--no-play] | --play-wav <file.wav> | --self-test"
   def main(args: Array[String]): Unit = {
     if (args.toSeq == Seq("--self-test")) {
-      println("OpenAL device test: synthetic 440 Hz tone, NOT ROM/APU audio")
-      PcmPlayback.play(Array.tabulate[Short](24000)(i =>
-        (4000 * math.sin(2 * math.Pi * 440 * i / 48000) * math.min(1.0, math.min(i, 23999 - i) / 480.0)).toInt.toShort))
+      println("OpenAL live-stream test: synthetic 440 Hz tone, NOT ROM/APU audio")
+      val samples = Array.tabulate[Short](24000)(i =>
+        (4000 * math.sin(2 * math.Pi * 440 * i / 48000) * math.min(1.0, math.min(i, 23999 - i) / 480.0)).toInt.toShort)
+      val stream = new PcmStream
+      try { samples.grouped(800).foreach(chunk => stream.submit(chunk)); stream.finish() }
+      finally stream.close()
       return
     }
     if (args.length == 2 && args(0) == "--play-wav") {

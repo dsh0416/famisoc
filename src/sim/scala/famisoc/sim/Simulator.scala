@@ -44,9 +44,7 @@ object VideoTestPattern {
   }
 }
 
-/** Desktop ROM entry point; explicit video-only diagnostic modes remain available.
-  * PPU is not yet connected, so ROM mode shows status and plays CPU/APU output.
-  */
+/** Desktop ROM entry point; explicit video-only diagnostic modes remain available. */
 object Simulator {
   private val usage = "Simulator --video-test [--scale 3] [--frames N] [--screenshot file.png] | --video-smoke"
   def main(args: Array[String]): Unit = {

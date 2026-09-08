@@ -6,12 +6,14 @@ import java.util.zip.CRC32
 
 /** Strict, deliberately small loader; unsupported cartridges must fail loudly. */
 case class NromImage(prg: Array[Byte], chr: Array[Byte], vertical: Boolean, crc32: Long) {
-  def writePrgHex(directory: Path): Path = {
+  private def writeHex(directory: Path, kind: String, bytes: Array[Byte]): Path = {
     Files.createDirectories(directory)
-    val path = directory.resolve(f"nrom-$crc32%08x.hex").toAbsolutePath
-    Files.writeString(path, prg.map(b => f"${b & 255}%02x").mkString("\n") + "\n", StandardCharsets.US_ASCII)
+    val path = directory.resolve(f"nrom-$crc32%08x-$kind.hex").toAbsolutePath
+    Files.writeString(path, bytes.map(b => f"${b & 255}%02x").mkString("\n") + "\n", StandardCharsets.US_ASCII)
     path
   }
+  def writePrgHex(directory: Path): Path = writeHex(directory, "prg", prg)
+  def writeChrHex(directory: Path): Path = writeHex(directory, "chr", chr)
 }
 
 object NromImage {
