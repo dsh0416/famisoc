@@ -58,6 +58,7 @@ object RomAudioRendering extends PeekPokeAPI {
 }
 
 object RomAudio extends ChiselSim {
+  implicit private val fastCompilation: svsim.CommonSettingsModifications = AudioSimulation.optimizeForSpeed
   private val usage = "RomAudio <game.nes> [--seconds 10] [--out generated/audio/rom.wav] [--no-play] | --play-wav <file.wav> | --self-test"
   def main(args: Array[String]): Unit = {
     if (args.toSeq == Seq("--self-test")) {
@@ -93,7 +94,7 @@ object RomAudio extends ChiselSim {
     println(f"NROM: PRG=${rom.prg.length}, CHR=${rom.chr.length}, CRC32=${rom.crc32}%08X")
     println("Audio-only diagnostic: PPU VBlank/NMI stub, no rendering or buttons. Pre-rendering before playback; not real-time emulation.")
     simulate(new RomAudioHarness(rom.prg.length, hex.toString),
-      settings = AudioSimulation.settings[RomAudioHarness]) { dut =>
+      settings = AudioSimulation.fastSettings[RomAudioHarness]) { dut =>
       val result = RomAudioRendering.render(dut, sampleCount, trace)
       PcmWave.write(output, result.samples)
       val peak = result.samples.iterator.map(s => math.abs(s.toInt)).max

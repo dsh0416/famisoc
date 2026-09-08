@@ -43,7 +43,7 @@ object PcmWave {
   * This first milestone pre-renders RTL audio so slow simulation cannot underrun.
   */
 object PcmPlayback {
-  def play(samples: Array[Short]): Unit = {
+  def play(samples: Array[Short], cancelled: () => Boolean = () => false): Unit = {
     require(samples.nonEmpty, "No PCM to play")
     var device = 0L; var context = 0L; var source = 0
     val buffers = mutable.ArrayBuffer.empty[Int]
@@ -67,7 +67,7 @@ object PcmPlayback {
       var position = 0
       var queued = 0
       var lastProgress = System.nanoTime()
-      while (position < samples.length || queued > 0) {
+      while ((position < samples.length || queued > 0) && !cancelled()) {
         if (Thread.currentThread().isInterrupted) throw new InterruptedException("Audio playback interrupted")
         val processed = alGetSourcei(source, AL_BUFFERS_PROCESSED); check()
         for (_ <- 0 until processed) {
@@ -88,7 +88,7 @@ object PcmPlayback {
         require(System.nanoTime() - lastProgress < 10000000000L, "OpenAL playback stalled for 10 seconds")
         if (queued > 0) Thread.sleep(5)
       }
-      println(s"OpenAL playback completed: ${samples.length} samples")
+      println(if (cancelled()) "OpenAL playback stopped" else s"OpenAL playback completed: ${samples.length} samples")
     } finally {
       if (source != 0) { alSourceStop(source); alDeleteSources(source) }
       buffers.foreach(alDeleteBuffers)

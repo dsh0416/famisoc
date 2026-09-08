@@ -28,7 +28,9 @@ Compile / dependencyOverrides ++= {
       "org.chipsalliance" % "firtool-resolver_2.13" % "2.1.1",
       "org.jline" % "jline" % "3.29.0",
       "org.lwjgl" % "lwjgl" % "3.4.0",
+      "org.lwjgl" % "lwjgl-glfw" % "3.4.0",
       "org.lwjgl" % "lwjgl-openal" % "3.4.0",
+      "org.lwjgl" % "lwjgl-opengl" % "3.4.0",
       "org.scala-lang.modules" % "scala-collection-compat_2.13" % "2.11.0",
       "org.scala-lang.modules" % "scala-xml_2.13" % "2.2.0",
       "org.scalactic" % "scalactic_2.13" % "3.3.0-SNAP4",
@@ -50,4 +52,4 @@ Compile / dependencyOverrides ++= {
     )
   }
 }
-// LIBRARY_DEPENDENCIES_HASH 627db3f2afe96036f0bfb21d44ea2f9d8371aabb
+// LIBRARY_DEPENDENCIES_HASH 6296309c927d2a0fe00a57dbd5860c5f8f63f75e

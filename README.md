@@ -67,6 +67,9 @@ Maven 版本范围也可能包含预发布版本：当前库锁解析到 ScalaTe
 | `mise run audio` | 单独渲染 1 秒 APU WAV 示例 |
 | `mise run audio:device` | 用 LWJGL/OpenAL 播放设备测试音，无需 Verilator |
 | `mise run sim:rom-audio` | 验证 NROM 启动、音频用 PPU 替身、ROM → APU → PCM 链路 |
+| `mise run simulator` | 加载 ROM，后台运行 CPU/APU 并自动播放音频；PPU 未接入 |
+| `mise run sim:video` | 无窗口验证双缓冲、完整帧发布和缩放 |
+| `mise run video:device` | 实际创建窗口并验证颜色、方向、帧更新、缩放和资源释放 |
 
 Ubuntu / WSL 可用 `sudo apt-get install verilator g++ make` 安装仿真依赖；
 在 WSL 内运行 mise 任务时，需在 WSL 内另行安装 mise 和工具链。
@@ -81,6 +84,8 @@ Windows 可直接执行 `mise run check`；运行 RTL 仿真时，在同一仓�
 `generated/audio/apu-demo-dac.csv`（DAC 跳变后的逐周期时间戳）。
 ROM 音频加载、LWJGL 播放、Windows/WSL 使用方法及 PPU 替身限制见
 [ROM 音频仿真](docs/rom-audio.md)。第一版先渲染再播放，不含画面或输入。
+[Simulator 窗口](docs/simulator-video.md) 现在支持选择/拖入 ROM，并自动执行 CPU/APU 和播放输出，
+无需另行加载 WAV；PPU 未接入时显示运行状态。`--video-test` 仅用于单独验证显示。
 详细寄存器接口、Triangle 阶梯行为、PCM 滤波及 trace 回放格式见 [APU 文档](docs/apu.md)。
 PCM 使用同步系数 ROM 和循环历史 RAM。生成的 `filelist.f` 包含 ROM 初始化开关；
 综合时需同时保留 `generated/rom/pcm-fir.hex`，移动仓库或切换操作系统后重新生成 RTL。

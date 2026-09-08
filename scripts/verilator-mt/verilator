@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# svsim currently exposes Verilator's build-job parallelism (-j), but not the
+# generated model's runtime parallelism (--threads).  Keep this tiny wrapper at
+# the executable boundary until that option is available in the Scala API.
+real_verilator="${FAMISOC_REAL_VERILATOR:-/usr/bin/verilator}"
+model_threads="${FAMISOC_VERILATOR_THREADS:-1}"
+extra_flags=()
+if [[ "${FAMISOC_VERILATOR_PROF_EXEC:-0}" == "1" ]]; then
+  extra_flags+=(--prof-exec)
+fi
+if [[ "${FAMISOC_VERILATOR_PROF_CFUNCS:-0}" == "1" ]]; then
+  extra_flags+=(--prof-cfuncs)
+fi
+if (( model_threads > 1 )); then
+  # A small model may not have enough independent mtasks. Keep that diagnostic
+  # non-fatal so benchmark runs can establish whether threading helps.
+  exec "$real_verilator" --threads "$model_threads" -Wno-UNOPTTHREADS "${extra_flags[@]}" "$@"
+fi
+exec "$real_verilator" --threads 1 "${extra_flags[@]}" "$@"

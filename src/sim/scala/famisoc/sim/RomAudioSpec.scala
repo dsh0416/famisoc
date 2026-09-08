@@ -91,3 +91,26 @@ class RomAudioSpec extends AnyFlatSpec with ChiselSim {
     }
   }
 }
+
+class FastRomAudioSpec extends AnyFlatSpec with ChiselSim {
+  implicit private val fastCompilation: svsim.CommonSettingsModifications = AudioSimulation.optimizeForSpeed
+
+  "Fast ROM audio path" should "preserve CPU/APU execution while compressing idle master clocks" in {
+    for (banks <- 1 to 2) {
+      val rom = NromImage.parse(AudioTestRom.bytes(banks))
+      val hex = rom.writePrgHex(Paths.get("generated/rom-audio-fast-test"))
+      simulate(new FastRomAudioHarness(rom.prg.length, hex.toString),
+        settings = AudioSimulation.fastSettings[FastRomAudioHarness]) { dut =>
+        val result = FastRomAudioRendering.render(dut, 4800,
+          Paths.get(s"generated/audio/test-fast-nrom$banks.apu.csv"))
+        assert(result.samples.length == 4800)
+        assert(result.frames == 6 && result.nmis >= 5 && result.nmis <= 6)
+        assert(result.writes == 30)
+        assert(result.samples.exists(s => math.abs(s.toInt) > 100))
+        assert(!result.samples.exists(s => s == Short.MinValue || s == Short.MaxValue))
+        val loop = if (banks == 1) 0xc00a else 0x800a
+        assert(result.pc >= loop && result.pc <= loop + 2)
+      }
+    }
+  }
+}

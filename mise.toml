@@ -54,11 +54,23 @@ run = "sbt \"Sim/runMain famisoc.sim.AudioRender\""
 
 [tasks."sim:rom-audio"]
 description = "Verify the NROM loader, audio-only PPU stub and ROM-to-PCM path (no game ROM/device needed)"
-run = "sbt \"Sim/testOnly famisoc.sim.RomImageSpec famisoc.sim.RomAudioSpec\""
+run = "sbt \"Sim/testOnly famisoc.sim.RomImageSpec famisoc.sim.RomAudioSpec famisoc.sim.FastRomAudioSpec\""
 
 [tasks."audio:device"]
 description = "Play a short synthetic tone through LWJGL/OpenAL (no Verilator needed)"
 run = "sbt \"Sim/runMain famisoc.sim.RomAudio --self-test\""
+
+[tasks.simulator]
+description = "Open the simulator: load a ROM, run CPU/APU and automatically play its audio"
+run = "sbt \"Sim/runMain famisoc.sim.Simulator\""
+
+[tasks."sim:video"]
+description = "Headless framebuffer, viewport and ROM desktop input regression"
+run = "sbt \"Sim/testOnly famisoc.sim.FrameBufferSpec famisoc.sim.SimulatorDesktopSpec\""
+
+[tasks."video:device"]
+description = "Open and verify actual GLFW/OpenGL output, resizing and close/reopen"
+run = "sbt \"Sim/runMain famisoc.sim.Simulator --video-smoke\""
 
 [tasks."tools:update"]
 description = "Update tool locks within configured ranges and sync sbt's compiler versions (PowerShell 7)"
