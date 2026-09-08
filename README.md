@@ -65,6 +65,8 @@ Maven 版本范围也可能包含预发布版本：当前库锁解析到 ScalaTe
 | `mise run sim:cpu` | 逐指令验证全部 151 个官方 opcode（9664 组离线向量及边界用例）、ALU、栈和 OAM DMA |
 | `mise run sim` | 运行全部 RTL 验证 |
 | `mise run audio` | 单独渲染 1 秒 APU WAV 示例 |
+| `mise run audio:device` | 用 LWJGL/OpenAL 播放设备测试音，无需 Verilator |
+| `mise run sim:rom-audio` | 验证 NROM 启动、音频用 PPU 替身、ROM → APU → PCM 链路 |
 
 Ubuntu / WSL 可用 `sudo apt-get install verilator g++ make` 安装仿真依赖；
 在 WSL 内运行 mise 任务时，需在 WSL 内另行安装 mise 和工具链。
@@ -77,6 +79,8 @@ Windows 可直接执行 `mise run check`；运行 RTL 仿真时，在同一仓�
 仓库不维护 C++、Python 或手写 SystemVerilog testbench。
 输出为 `generated/audio/apu-demo.wav`（1 秒）和
 `generated/audio/apu-demo-dac.csv`（DAC 跳变后的逐周期时间戳）。
+ROM 音频加载、LWJGL 播放、Windows/WSL 使用方法及 PPU 替身限制见
+[ROM 音频仿真](docs/rom-audio.md)。第一版先渲染再播放，不含画面或输入。
 详细寄存器接口、Triangle 阶梯行为、PCM 滤波及 trace 回放格式见 [APU 文档](docs/apu.md)。
 PCM 使用同步系数 ROM 和循环历史 RAM。生成的 `filelist.f` 包含 ROM 初始化开关；
 综合时需同时保留 `generated/rom/pcm-fir.hex`，移动仓库或切换操作系统后重新生成 RTL。

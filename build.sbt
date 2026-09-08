@@ -31,7 +31,13 @@ lazy val root = (project in file("."))
     libraryDependencies ++= Seq(
       "org.chipsalliance" %% "chisel" % chiselVersion,
       "org.scalatest" %% "scalatest" % "[3,4)" % Test
-    ),
+    ) ++ Seq("lwjgl", "lwjgl-openal").flatMap { module =>
+      // Host-only dependencies. Keep both supported hosts in the portable lock.
+      Seq("org.lwjgl" % module % "3.4.0" % Test) ++
+        Seq("natives-windows", "natives-linux").map { platform =>
+          "org.lwjgl" % module % "3.4.0" % Test classifier platform
+        }
+    },
     addCompilerPlugin(
       "org.chipsalliance" % "chisel-plugin" % chiselVersion cross CrossVersion.full
     ),

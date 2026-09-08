@@ -27,6 +27,8 @@ Compile / dependencyOverrides ++= {
       "org.chipsalliance" % "chisel_2.13" % "7.15.0",
       "org.chipsalliance" % "firtool-resolver_2.13" % "2.1.1",
       "org.jline" % "jline" % "3.29.0",
+      "org.lwjgl" % "lwjgl" % "3.4.0",
+      "org.lwjgl" % "lwjgl-openal" % "3.4.0",
       "org.scala-lang.modules" % "scala-collection-compat_2.13" % "2.11.0",
       "org.scala-lang.modules" % "scala-xml_2.13" % "2.2.0",
       "org.scalactic" % "scalactic_2.13" % "3.3.0-SNAP4",
@@ -48,4 +50,4 @@ Compile / dependencyOverrides ++= {
     )
   }
 }
-// LIBRARY_DEPENDENCIES_HASH d4f7122a891761758392f11a068fe8b9e36d7aeb
+// LIBRARY_DEPENDENCIES_HASH 627db3f2afe96036f0bfb21d44ea2f9d8371aabb

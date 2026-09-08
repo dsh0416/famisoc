@@ -52,6 +52,14 @@ run = "sbt \"Sim/testOnly famisoc.sim.CpuSpec famisoc.sim.CpuInstructionSpec\""
 description = "Render the APU demo using Scala/ChiselSim"
 run = "sbt \"Sim/runMain famisoc.sim.AudioRender\""
 
+[tasks."sim:rom-audio"]
+description = "Verify the NROM loader, audio-only PPU stub and ROM-to-PCM path (no game ROM/device needed)"
+run = "sbt \"Sim/testOnly famisoc.sim.RomImageSpec famisoc.sim.RomAudioSpec\""
+
+[tasks."audio:device"]
+description = "Play a short synthetic tone through LWJGL/OpenAL (no Verilator needed)"
+run = "sbt \"Sim/runMain famisoc.sim.RomAudio --self-test\""
+
 [tasks."tools:update"]
 description = "Update tool locks within configured ranges and sync sbt's compiler versions (PowerShell 7)"
 run = "pwsh -File scripts/update-tools.ps1"
