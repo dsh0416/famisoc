@@ -15,6 +15,8 @@ class NativeConsole extends Module {
   val loadData = IO(Input(UInt(8.W)))
   val prg32 = IO(Input(Bool()))
   val vertical = IO(Input(Bool()))
+  val buttons1 = IO(Input(UInt(8.W)))
+  val buttons2 = IO(Input(UInt(8.W)))
   val pixelValid = IO(Output(Bool()))
   val pixelX = IO(Output(UInt(8.W)))
   val pixelY = IO(Output(UInt(8.W)))
@@ -62,10 +64,16 @@ class NativeConsole extends Module {
   ppu.io.cpu <> bus.io.ppu; ppu.io.enable := !reset.asBool
 
   val strobe = RegInit(false.B); val padIndex = RegInit(VecInit(Seq.fill(2)(0.U(4.W))))
+  val padLatch = RegInit(VecInit(Seq.fill(2)(0.U(8.W))))
+  val livePads = VecInit(buttons1, buttons2)
   val selectedPad = bus.io.controllers.address(0)
+  when(strobe || (bus.io.controllers.write && bus.io.controllers.writeData(0))) {
+    padLatch := livePads
+  }
   when(bus.io.controllers.write) { strobe := bus.io.controllers.writeData(0); padIndex.foreach(_ := 0.U) }
   when(bus.io.controllers.read && !strobe && padIndex(selectedPad) < 8.U) { padIndex(selectedPad) := padIndex(selectedPad) + 1.U }
-  bus.io.controllers.readData := Mux(padIndex(selectedPad) === 8.U && !strobe, 1.U, 0.U)
+  bus.io.controllers.readData := Mux(strobe, livePads(selectedPad)(0),
+    Mux(padIndex(selectedPad) === 8.U, true.B, padLatch(selectedPad)(padIndex(selectedPad)(2, 0))))
   bus.io.controllers.readMask := "h1f".U
   val rom = Mem(32768, UInt(8.W))
   bus.io.cartridge.readData := rom(Mux(prg32, bus.io.cartridge.address(14, 0), Cat(0.U(1.W), bus.io.cartridge.address(13, 0))))

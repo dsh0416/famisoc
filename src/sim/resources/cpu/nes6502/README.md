@@ -6,7 +6,7 @@ License: MIT; upstream notice is retained in `LICENSE`.
 
 Each JSONL file contains the first 64 scenarios of the corresponding upstream
 JSON array, in original order. All 151 official opcodes are included: 9664
-independent, deterministic scenarios. `scripts/import-cpu-vectors.ps1` reproduces
+independent, deterministic scenarios. `scripts/import_cpu_vectors.py` reproduces
 this subset with PowerShell 7; normal tests need no network access. Remove a
 specific generated JSONL file before reimporting it (the importer resumes by
 skipping files that already contain 64 lines).

@@ -27,7 +27,7 @@ CPU 在每个周期持续给出一笔请求。`CpuBus` 在半周期准备边沿�
 
 向量来自 [SingleStepTests 的 NES 6502 数据集](https://github.com/SingleStepTests/65x02/tree/2f6980a2d95757486c7bee24355c360e40e2a224/nes6502)，
 固定提交 `2f6980a2d95757486c7bee24355c360e40e2a224`，每个 opcode 取前 64 组。
-数据和 MIT 许可随仓库保存；运行测试不需要网络。`scripts/import-cpu-vectors.ps1` 可复现此子集。
+数据和 MIT 许可随仓库保存；运行测试不需要网络。`scripts/import_cpu_vectors.py` 可复现此子集。
 
 测试专用子类在取指前注入 PC/A/X/Y/S/P；这些端口不进入产品 RTL。每组检查：
 

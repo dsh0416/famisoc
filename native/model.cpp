@@ -41,10 +41,16 @@ int fami_reset(FamiModel* m) {
     if(!m) return -1;
     try {
         m->capturing = false; m->expected = 0;
+        m->top->buttons1 = 0; m->top->buttons2 = 0;
         m->top->load = 0; m->top->reset = 1; m->tick(); m->tick();
         m->top->reset = 0; m->top->clock = 0; m->top->eval();
         return 0;
     } catch (...) { return -2; }
+}
+int fami_set_buttons(FamiModel* m, uint8_t pad1, uint8_t pad2) {
+    if (!m) return -1;
+    m->top->buttons1 = pad1; m->top->buttons2 = pad2;
+    return 0;
 }
 int fami_load(FamiModel* m, const uint8_t* prg, uint32_t size, const uint8_t* chr, uint32_t vertical) {
     if(!m || !prg || !chr || (size != 16384 && size != 32768) || vertical > 1) return -1;

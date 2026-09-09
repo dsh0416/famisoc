@@ -69,6 +69,7 @@ pub const Session = struct {
     pcm: core.Pcm = .{},
     stats: Stats = .{},
     cancel: Atomic = Atomic.init(false),
+    buttons: std.atomic.Value(u8) = std.atomic.Value(u8).init(0),
     done: Atomic = Atomic.init(false),
     measuring: Atomic = Atomic.init(false),
     inspect_requested: Atomic = Atomic.init(false),
@@ -187,6 +188,7 @@ pub const Session = struct {
                 break;
             }
             const model_start = now();
+            if (c.fami_set_buttons(s.model, s.buttons.load(.acquire), 0) != 0) return error.ModelInputFailed;
             const rc = c.fami_run(s.model, @intCast(@min(4096, remaining)), &s.raw, &s.batch);
             s.stats.model_s += now() - model_start;
             if (rc != 0) return error.ModelRunFailed;

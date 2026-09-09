@@ -31,6 +31,22 @@ checksum = "sha256:d6643656df656a6310be5e3a0edcd91d337eeabec01812396320275c02cb8
 url = "https://github.com/sbt/sbt/releases/download/v1.13.0/sbt-1.13.0.zip"
 url_api = "https://api.github.com/repos/sbt/sbt/releases/assets/523077606"
 
+[[tools."http:cc65"]]
+version = "2.19"
+backend = "http:cc65"
+
+[tools."http:cc65".options]
+format = "tar.gz"
+strip_components = "1"
+
+[tools."http:cc65"."platforms.linux-x64"]
+checksum = "sha256:157b8051aed7f534e5093471e734e7a95e509c577324099c3c81324ed9d0de77"
+url = "https://codeload.github.com/cc65/cc65/tar.gz/refs/tags/V2.19"
+
+[tools."http:cc65"."platforms.windows-x64"]
+checksum = "sha256:157b8051aed7f534e5093471e734e7a95e509c577324099c3c81324ed9d0de77"
+url = "https://codeload.github.com/cc65/cc65/tar.gz/refs/tags/V2.19"
+
 [[tools.java]]
 version = "temurin-21.0.12+101.0.LTS"
 backend = "core:java"

@@ -13,6 +13,7 @@ generated/
 test_run_dir/
 build/
 .zig-cache/
+__pycache__/
 zig-out/
 native-video-smoke.png
 famisoc.png

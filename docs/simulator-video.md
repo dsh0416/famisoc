@@ -6,9 +6,9 @@ Scala/ChiselSim 硬件回归及离线 `RomAudio` 工具保留；它们的依赖�
 
 ## 安装与启动
 
-`mise install --locked` 安装锁定的 Zig 0.16、CMake、Python、JDK、Scala 和 sbt。
-Windows 另需 PowerShell 7、Visual Studio C++ Build Tools（或 Visual Studio 的 C++ 桌面开发工作负载）及 Windows SDK。
-Ubuntu 原生构建另需 PowerShell 7、C++ 编译器、make、flex、bison、libfl-dev、pkg-config、libgtk-3-dev，以及 SDL 的 X11/Wayland 和音频开发包，完整包列表见 CI。
+`mise install --locked` 安装锁定的 Zig 0.16、CMake、Python、JDK、Scala、sbt 和 cc65。
+Windows 另需 Visual Studio C++ Build Tools（或 Visual Studio 的 C++ 桌面开发工作负载）及 Windows SDK。
+Ubuntu 原生构建另需 C++ 编译器、make、flex、bison、libfl-dev、pkg-config、libgtk-3-dev，以及 SDL 的 X11/Wayland 和音频开发包，完整包列表见 CI。宿主脚本统一使用 mise 提供的 Python。
 
 ```text
 mise run native:prepare
@@ -23,8 +23,8 @@ Linux 的 Zig 编译缓存位于 `$XDG_CACHE_HOME/famisoc`（默认 `~/.cache/fa
 Windows 加载带空格、Unicode 或网络盘路径的 ROM：
 
 ```powershell
-pwsh -File scripts/simulator.ps1 -RomPath 'Z:\nes\Donkey Kong (Japan).nes'
-pwsh -File scripts/simulator.ps1 -RomPath 'build/roms/test.nes' -Seconds 1 -ExitWhenDone
+mise run native:run -- --rom 'Z:\nes\Donkey Kong (Japan).nes'
+mise run native:run -- --rom 'build/roms/test.nes' --seconds 1 --exit-when-done
 ```
 
 已构建的程序位于 `build/native/<platform>/app/bin/famisoc[.exe]`，可直接运行。
@@ -39,6 +39,8 @@ Linux 构建产物使用本地依赖安装前缀的 rpath；移动整个构建�
 - **View → Screenshot** / **F12**：保存 256×240 PNG，默认 `famisoc.png`；`--screenshot path.png` 可指定路径。
 - **View → Regs / VRAM** / **F1**：打开或关闭独立寄存器与 VRAM 调试窗口。窗口内按 **1** 看两张图案表的 2-bit 灰度像素，按 **2** 看按当前调色板、属性表与镜像方式还原的四张名称表；也可点击视图标题切换。
 - **File → Exit** / **Escape** / 关闭窗口：停止会话并释放资源。
+- **方向键、Z、X、右 Shift、Enter**：第一手柄的方向、A、B、Select、Start。
+  失去主窗口焦点时释放所有按键；按键经工作线程送入 RTL 串行控制器模型。
 
 菜单有独立坐标与绘制层，状态显示在菜单栏。游戏 framebuffer 始终是 256×240，不写入按钮、状态文字或错误提示。
 菜单下方视口以实际渲染像素计算，整数倍最近邻放大、等比缩小、居中黑边；截图只包含游戏像素。
@@ -51,8 +53,9 @@ Linux 构建产物使用本地依赖安装前缀的 rpath；移动整个构建�
 
 默认持续运行，`--seconds 0` 不设上限；有限时长范围为 `(0,120]`。
 `--scale` 为 1..8，默认 3；`--verilator-threads` 为 1..8，默认 1。
-线程数属于模型构建配置，PowerShell launcher 的 `-VerilatorThreads` 会构建对应模型；直接执行二进制时参数必须与已构建模型一致。
-手柄、DMC 和 mapper 支持范围不因宿主迁移而扩展。
+线程数属于模型构建配置，环境变量 `FAMISOC_MODEL_THREADS`（1–8，默认 1）传给 mise 的全部构建步骤；直接执行二进制时参数必须与已构建模型一致。
+模拟器支持第一手柄键盘输入，模型接口也可注入第二手柄。板级手柄、DMC 和
+更多 mapper 仍需独立实现。
 
 ## 数据路径
 
@@ -104,12 +107,12 @@ Windows 使用 MSVC `/FASTGENPROFILE:COUNTER64` → `/USEPROFILE`，Linux 使用
 训练不需要显示或音频设备。首次训练增加构建时间，之后按工具链、源文件、RTL 和模型线程数缓存；
 缓存位于 `build/native/<platform>/pgo/`，不会提交或跨平台复用。
 profile 缺失、GCC profile 不匹配或训练失败会中止，不会静默回退。
-需要无 PGO 对照时运行 `pwsh -File scripts/native.ps1 -Action build -NoPgo`，随后基准使用 `-SkipBuild`。
+需要无 PGO 对照时运行 `mise run native:build:base`，随后使用 `native:bench:existing` 运行基准。
 手动 CMake PGO 使用 `SIMULATOR_PGO=GENERATE/USE` 和 `SIMULATOR_PROFILE_DIR`，两阶段须使用同一构建目录。
 
 ```powershell
-pwsh -File scripts/native-benchmark.ps1 -SkipBuild
-pwsh -File scripts/native-benchmark.ps1 -SkipBuild -Desktop
+mise run native:bench:existing
+mise run native:bench:existing -- --desktop
 ```
 
 报告包括工具/CPU/ROM CRC、模拟时间、墙钟时间、实时倍率、模型/PCM/帧处理时间、帧耗时分位数及音频欠载。

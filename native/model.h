@@ -40,6 +40,8 @@ API FamiModel* fami_create(void);
 API void fami_destroy(FamiModel*);
 API int fami_load(FamiModel*, const uint8_t* prg, uint32_t prg_size, const uint8_t* chr, uint32_t vertical);
 API int fami_reset(FamiModel*);
+/* Worker-thread input: bits A, B, Select, Start, Up, Down, Left, Right. */
+API int fami_set_buttons(FamiModel*, uint8_t pad1, uint8_t pad2);
 /* Advances <=4096 dots, stopping on frame completion, jam or requested budget.
  * Capture uses pre-rising-edge signals, matching the former RTL file writers. */
 API int fami_run(FamiModel*, uint32_t dots, uint16_t* pixels, FamiBatch*);

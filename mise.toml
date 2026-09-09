@@ -7,6 +7,18 @@ java = "temurin-21"
 scala = "2.13"
 "github:sbt/sbt" = { version = "1", asset_pattern = "sbt-*.zip" }
 
+# cc65 has no registry recipe or immutable upstream Windows release binary.
+# mise owns download/checksum/install order; Python only compiles the tools.
+[tools."http:cc65"]
+version = "2.19"
+url = "https://codeload.github.com/cc65/cc65/tar.gz/refs/tags/V2.19"
+checksum = "sha256:157b8051aed7f534e5093471e734e7a95e509c577324099c3c81324ed9d0de77"
+format = "tar.gz"
+strip_components = 1
+bin_path = "bin"
+depends = ["python", "cmake"]
+postinstall = 'mise exec python cmake -- python "{{config_root}}/scripts/install_cc65.py"'
+
 [settings]
 lockfile = true
 
@@ -15,19 +27,24 @@ lockfile = true
 CHISEL_FIRTOOL_CACHE = "{{config_root}}/build/firtool/{{os()}}-{{arch()}}"
 COURSIER_CACHE = "{{config_root}}/build/coursier"
 
-[tasks.compile]
+[tasks."rtl:compile"]
+alias = 'compile'
 description = "Compile the Chisel sources"
 run = "sbt compile"
 
-[tasks.test]
+[tasks."rtl:test"]
+alias = 'test'
 description = "Run elaboration and audio table/filter checks (no native simulator required)"
 run = "sbt test"
 
-[tasks.generate]
+[tasks."rtl:generate"]
+alias = 'generate'
 description = "Generate SystemVerilog into generated/"
 run = "sbt \"runMain famisoc.Generate\""
 
-[tasks.check]
+[tasks."rtl:check"]
+alias = 'check'
+wait_for = ['deps:update']
 description = "Compile hardware and Scala simulations, test, and generate RTL"
 run = "sbt verifyLock compile \"Sim/compile\" test \"runMain famisoc.Generate\""
 
@@ -51,7 +68,8 @@ run = "sbt \"Sim/testOnly famisoc.sim.CpuRamSpec famisoc.sim.CpuBusSpec famisoc.
 description = "Verify the 2A03 ALU, documented CPU execution, stack, and OAM DMA"
 run = "sbt \"Sim/testOnly famisoc.sim.CpuSpec famisoc.sim.CpuInstructionSpec\""
 
-[tasks.audio]
+[tasks."sim:audio"]
+alias = 'audio'
 description = "Render the APU demo using Scala/ChiselSim"
 run = "sbt \"Sim/runMain famisoc.sim.AudioRender\""
 
@@ -59,58 +77,154 @@ run = "sbt \"Sim/runMain famisoc.sim.AudioRender\""
 description = "Verify the NROM loader, audio-only PPU stub and ROM-to-PCM path (no game ROM/device needed)"
 run = "sbt \"Sim/testOnly famisoc.sim.RomImageSpec famisoc.sim.RomAudioSpec famisoc.sim.FastRomAudioSpec\""
 
-[tasks."audio:device"]
-description = "Play a synthetic tone through SDL3"
-run = "pwsh -File scripts/native.ps1 -Action run --audio-test"
-
-[tasks.simulator]
-description = "Open the live simulator: continuously run CPU/APU/PPU, video and audio"
-run = "pwsh -File scripts/native.ps1 -Action run"
-
-[tasks."native:prepare"]
-description = "Build locked native Verilator and SDL3 without WSL"
-run = "pwsh -File scripts/native.ps1 -Action prepare"
-
-[tasks."native:build"]
-description = "Generate RTL and build the native Zig simulator"
-run = "pwsh -File scripts/native.ps1 -Action build"
-
-[tasks."native:test"]
-description = "Native toolchain smoke, Zig unit tests and model integration"
-run = "pwsh -File scripts/native.ps1 -Action test"
-
-[tasks."native:pgo"]
-description = "Build, train and cache the PGO native simulator"
-run = "pwsh -File scripts/native.ps1 -Action build"
-
-[tasks."native:reference"]
-description = "Generate old fast-harness differential reference outputs (ChiselSim)"
-run = "sbt \"Sim/runMain famisoc.sim.NativeReference\""
-
-[tasks."native:compare"]
-description = "Compare native pixels, PCM and CPU/APU/NMI state against references"
-run = "pwsh -File scripts/native-compare.ps1"
-
-[tasks."native:bench"]
-description = "Three ReleaseFast runs: 2s warmup, 10s measured simulated time"
-run = "pwsh -File scripts/native-benchmark.ps1"
-
 [tasks."sim:video"]
 description = "Headless framebuffer, viewport and ROM desktop input regression"
 run = "sbt \"Sim/testOnly famisoc.sim.FrameBufferSpec famisoc.sim.PpuSpec\""
 
-[tasks."video:device"]
-description = "Verify SDL3 readback, menus, resizing, screenshots and close/reopen"
-run = "pwsh -File scripts/native.ps1 -Action run --video-smoke"
+# Each Python command is a leaf operation. mise owns the dependency graph.
+[tasks."native:prepare"]
+description = "Build locked Verilator and SDL3 dependencies"
+run = "python scripts/native.py prepare"
+
+[tasks."native:rtl"]
+description = "Generate/cache native simulation RTL"
+run = "python scripts/native.py rtl"
+wait_for = ["rtl:check"]
+
+[tasks."native:smoke"]
+description = "Verify the Verilator/C++/Zig toolchain"
+depends = ["native:prepare", "native:rtl"]
+run = "python scripts/native.py smoke"
+
+[tasks."native:model"]
+description = "Build the baseline native model"
+depends = ["native:prepare", "native:rtl"]
+run = "python scripts/native.py model"
+
+[tasks."native:app"]
+description = "Build the ReleaseFast Zig/SDL application"
+depends = ["native:model"]
+run = "python scripts/native.py app"
+
+[tasks."native:build:base"]
+description = "Build a baseline simulator without PGO"
+depends = ["native:app"]
+
+[tasks."native:pgo"]
+description = "Train or restore the optimized model cache"
+depends = ["native:app"]
+run = "python scripts/native_pgo.py"
+
+[tasks."native:build"]
+description = "Build the simulator with PGO"
+depends = ["native:pgo"]
+
+[tasks."native:test"]
+description = "Native toolchain smoke, Zig tests and model integration"
+depends = ["native:smoke", "native:build"]
+run = "python scripts/native.py test"
+
+[tasks."native:run"]
+alias = "simulator"
+description = "Open the simulator; forwards CLI arguments"
+depends = ["native:build"]
+run = "python scripts/native.py run"
+
+[tasks."native:reference"]
+description = "Generate differential references with Scala/ChiselSim"
+depends = ["native:rtl"]
+run = 'sbt "Sim/runMain famisoc.sim.NativeReference"'
+
+[tasks."native:compare"]
+description = "Build and compare pixels, PCM and CPU/APU/NMI state"
+depends = ["native:build", "native:reference"]
+run = "python scripts/native.py compare"
+
+[tasks."native:compare:existing"]
+description = "Compare existing executable/reference artifacts"
+run = "python scripts/native.py compare"
+
+[tasks."native:bench"]
+description = "Build then benchmark: 2s warmup, three 10s runs"
+depends = ["native:build"]
+run = "python scripts/native.py bench"
+
+[tasks."native:bench:existing"]
+description = "Benchmark the installed model without rebuilding"
+run = "python scripts/native.py bench"
+
+[tasks."native:audio"]
+alias = "audio:device"
+description = "SDL3 audio device smoke"
+depends = ["native:build"]
+run = "python scripts/native.py run --audio-test"
+
+[tasks."native:video"]
+alias = "video:device"
+description = "SDL3 renderer and lifecycle smoke"
+depends = ["native:build"]
+run = "python scripts/native.py run --video-smoke"
+
+[tasks."bootrom:runtime"]
+alias = "bootrom:prepare"
+description = "Assemble the firmware's minimal cc65 runtime"
+run = "python scripts/bootrom.py prepare"
+
+[tasks."bootrom:build"]
+description = "Build and validate NROM-128 firmware"
+depends = ["bootrom:runtime"]
+run = "python scripts/bootrom.py build"
+
+[tasks."bootrom:test"]
+description = "Verify Boot ROM in the native RTL model"
+depends = ["bootrom:build", "native:build"]
+run = "python bootrom/tests/smoke.py"
+
+[tasks."bootrom:run"]
+description = "Open Boot ROM in the simulator"
+depends = ["bootrom:build", "native:build"]
+run = "python scripts/native.py run --rom generated/bootrom/boot.nes"
+
+[tasks."fpga:ax4010:test"]
+description = "Video/SDRAM tests at three clock ratios (Linux/WSL)"
+run = "python scripts/fpga.py"
+
+[tasks."cpu:vectors:import"]
+description = "Refresh the pinned offline CPU instruction corpus"
+run = "python scripts/import_cpu_vectors.py"
+
+[tasks."native:profile:summary"]
+description = "Summarize an existing Callgrind instruction profile"
+run = "python scripts/profile-callgrind.py"
+
+[tasks."scripts:test"]
+description = "Check child failures, build locks and corpus streaming"
+run = "python -m unittest discover -s scripts/tests -v"
+
+[tasks."tools:upgrade"]
+description = "Upgrade tools within supported ranges; cc65 remains pinned"
+run = "mise upgrade --no-prune zig python cmake java scala github:sbt/sbt"
+
+[tasks."tools:lock"]
+description = "Resolve tool checksums for Windows and Linux"
+run = "mise lock --platform windows-x64,linux-x64"
+wait_for = ["tools:upgrade"]
+
+[tasks."tools:sync"]
+description = "Sync sbt bootstrap versions from mise.lock"
+run = "python scripts/sync_tools.py"
+wait_for = ["tools:lock"]
 
 [tasks."tools:update"]
-description = "Update tool locks within configured ranges and sync sbt's compiler versions (PowerShell 7)"
-run = "pwsh -File scripts/update-tools.ps1"
+description = "Upgrade, lock and sync tool versions"
+depends = ["tools:upgrade", "tools:lock", "tools:sync"]
+run = "mise install --locked"
 
 [tasks."deps:update"]
-description = "Resolve current library ranges and regenerate lock.sbt"
+description = "Resolve library ranges and regenerate lock.sbt"
+wait_for = ["tools:update"]
 run = "sbt unlock reload lock reload"
 
 [tasks.update]
-description = "Update tool and library locks, then verify the build"
-run = ["mise run tools:update", "mise run deps:update", "mise run check"]
+description = "Update tools and library locks, then verify"
+depends = ["tools:update", "deps:update", "rtl:check"]

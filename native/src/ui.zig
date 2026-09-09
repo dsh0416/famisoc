@@ -314,6 +314,19 @@ pub fn run(options: app.Options, fixture: ?[]const u8) !void {
                 else => {},
             }
         }
+        if (session) |s| {
+            var buttons: u8 = 0;
+            if (c.SDL_GetKeyboardFocus() == d.window) {
+                const keys = c.SDL_GetKeyboardState(null);
+                const scans = [_]c.SDL_Scancode{ c.SDL_SCANCODE_Z, c.SDL_SCANCODE_X,
+                    c.SDL_SCANCODE_RSHIFT, c.SDL_SCANCODE_RETURN, c.SDL_SCANCODE_UP,
+                    c.SDL_SCANCODE_DOWN, c.SDL_SCANCODE_LEFT, c.SDL_SCANCODE_RIGHT };
+                for (scans, 0..) |scan, bit| {
+                    if (keys[@intCast(scan)]) buttons |= @as(u8, 1) << @intCast(bit);
+                }
+            }
+            s.buttons.store(buttons, .release);
+        }
         if (action == .quit) break;
         if (action == .inspect) {
             if (inspector) |view| {
@@ -326,6 +339,7 @@ pub fn run(options: app.Options, fixture: ?[]const u8) !void {
         }
         if (action == .screenshot) d.screenshot(options.screenshot orelse "famisoc.png") catch |err| errorDialog(d.window, err);
         if (action == .open) {
+            if (session) |s| s.buttons.store(0, .release);
             var path_buffer: [32768]u8 = undefined;
             const path: ?[:0]const u8 = if (drop) |path| path else blk: {
                 const result = c.fami_choose_rom(&path_buffer, path_buffer.len);

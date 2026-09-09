@@ -99,13 +99,13 @@ Quartus reports reduced jitter compensation for that PLL.
 On Linux with Verilator and a C++ compiler, from the repository root:
 
 ```sh
-bash fpga/boards/alinx-ax4010/tests/run.sh
+mise run fpga:ax4010:test
 ```
 
 On Windows with the same tools installed in WSL:
 
 ```powershell
-wsl --exec bash fpga/boards/alinx-ax4010/tests/run.sh
+mise run fpga:ax4010:test
 ```
 
 The testbench checks all 512 palette/emphasis combinations and every output

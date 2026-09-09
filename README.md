@@ -16,7 +16,7 @@ CPU 实现见 [CPU 文档](docs/cpu.md)，总线接口见 [总线文档](docs/bu
 
 项目以快速迭代为目标：配置声明兼容范围，锁文件记录本次构建的具体版本。
 
-- `mise.toml`：Zig 0.16、CMake 4.3、Python 3.14、Java Temurin 21、sbt 1；Scala 限定 2.13。
+- `mise.toml`：Zig 0.16、CMake 4.3、Python 3.14、Java Temurin 21、sbt 1、cc65 2.19；Scala 限定 2.13。
 - `mise.lock`：记录工具的精确版本及 Windows/Linux x64 下载信息。
 - `build.sbt`：Chisel 与编译器插件使用 `[7,8)`，ScalaTest 使用 `[3,4)`。
 - `lock.sbt`：由 sbt-lock 生成，锁定运行、测试和编译器插件的依赖及传递依赖。
@@ -34,10 +34,12 @@ mise install
 mise run check
 ```
 
-首次执行会下载 JVM 依赖及 Chisel 所需的 firtool。Windows 使用 PowerShell 7。
+宿主构建脚本统一使用 Python，mise 的命名空间任务声明依赖顺序；见 [构建系统](docs/build-system.md)。
+首次执行会下载 JVM 依赖及 Chisel 所需的 firtool，并从固定源码编译 cc65。
+Windows 需预装 Visual Studio C++ 工作负载和 Windows SDK；Linux 需 C 编译器与 make。
 mise 将 Coursier 与 firtool 缓存放在忽略的 `build/` 目录中；firtool 按操作系统和架构隔离。
 
-日常安装沿用锁文件。主动升级时运行以下命令（更新入口需要 PowerShell 7）：
+日常安装使用 `mise install --locked`。主动升级时运行以下命令：
 
 ```text
 mise run update
@@ -68,6 +70,9 @@ Maven 版本范围也可能包含预发布版本：当前库锁解析到 ScalaTe
 | `mise run audio:device` | 用 SDL3 AudioStream 播放设备测试音 |
 | `mise run sim:rom-audio` | 验证 NROM 启动、严格音频路径及快速 CPU/APU/PPU → PCM/帧链路 |
 | `mise run simulator` | 原生 Zig + SDL3 simulator，菜单栏加载 ROM、显示帧并播放音频 |
+| `mise run bootrom:build` | 构建同仓库维护的 cc65＋汇编 NROM-128 启动固件 |
+| `mise run bootrom:run` | 在项目模拟器中运行 Boot ROM 菜单 |
+| `mise run bootrom:test` | 验证固件镜像、PPU 像素、菜单输入和复位 |
 | `mise run sim:video` | 无窗口验证双缓冲、完整帧发布和缩放 |
 | `mise run video:device` | 实际创建窗口并验证颜色、方向、帧更新、缩放和资源释放 |
 
@@ -104,9 +109,13 @@ src/main/scala/famisoc/bus/ CPU 总线契约、地址译码、RAM 和 open bus
 src/test/scala/famisoc/   Scala elaboration 和滤波表测试
 src/sim/scala/famisoc/sim/ ChiselSim 回归、离线音频与原生模型 RTL 生成
 native/                 Zig/SDL3 桌面与 C ABI 模型适配
+bootrom/                cc65/ca65 启动菜单、NROM 链接布局、字体和固件测试
 examples/                按 CPU 周期标记的寄存器访问序列
 docs/architecture.md     时序约定、实现范围与后续步骤
 generated/               生成产物（不提交）
 ```
 
 `fpga/boards/alinx-ax4010` 提供 Cyclone IV E 板级封装、PLL、约束和 Quartus 工程。
+
+Boot ROM 与硬件、模拟器在本仓库共同维护，详见 [Boot ROM](bootrom/README.md)。
+当前原型可显示和操作菜单；EEPROM 配置外设、SD 启动和板级自动启动尚待接入。

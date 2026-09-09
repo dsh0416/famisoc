@@ -40,7 +40,7 @@ Windows 数组版较此前旧模型的 0.2479× 有明显提升，但新编译�
 
 ## PGO
 
-默认 launcher 在普通 Release 构建后调用 `scripts/native-pgo.ps1`。先创建独立采集模型，运行会话自测、1 秒背景场景和四组各 1 秒 sprite 场景，检查非空 profile，再在同一构建目录生成使用 profile 的动态库。最终自测通过后才安装优化库。`-NoPgo` 可生成无 PGO 对照。
+默认 launcher 在普通 Release 构建后调用 `scripts/native_pgo.py`。先创建独立采集模型，运行会话自测、1 秒背景场景和四组各 1 秒 sprite 场景，检查非空 profile，再在同一构建目录生成使用 profile 的动态库。最终自测通过后才安装优化库。`native:build:base` 可生成无 PGO 对照。
 
 Windows 使用 `/FASTGENPROFILE:COUNTER64` 和 `/USEPROFILE`，配合完整 `/LTCG`；最初尝试的 `/GENPROFILE:EXACT` 路径采集开销很大，改为函数计数采集。Linux 使用 `-fprofile-generate` 和 `-fprofile-use`，采集时使用原子计数，使用时把缺失/不匹配 profile 作为编译错误。参见 [MSVC 采集选项](https://learn.microsoft.com/en-us/cpp/build/reference/genprofile-fastgenprofile-generate-profiling-instrumented-build?view=msvc-170)、[MSVC 使用 profile](https://learn.microsoft.com/en-us/cpp/build/reference/useprofile?view=msvc-170) 和 [GCC 采集参数](https://gcc.gnu.org/onlinedocs/gcc/Instrumentation-Options.html)。
 
@@ -79,8 +79,8 @@ foreach ($rom in Get-ChildItem build/native/optimization/reference -Filter '*.ne
       --capture (Join-Path $rom.DirectoryName $rom.BaseName)
     if ($LASTEXITCODE -ne 0) { throw 'Baseline capture failed' }
 }
-pwsh -File scripts/native-compare.ps1 `
-  -Reference build/native/optimization/reference -Executable $newSimulator
+mise run native:compare:existing -- `
+  --reference build/native/optimization/reference --executable $newSimulator
 ```
 
 `CpuDecodeSpec` 保留了优化前的优先解码器，穷举全部 256 个 opcode 与新查表结果比较。`PpuSpec` 增加了全部 32 个 palette 物理项、CPU 镜像地址及复位归零验证。
