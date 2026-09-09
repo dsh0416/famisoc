@@ -70,6 +70,7 @@ pub const Session = struct {
     stats: Stats = .{},
     cancel: Atomic = Atomic.init(false),
     buttons: std.atomic.Value(u8) = std.atomic.Value(u8).init(0),
+    progress_dots: std.atomic.Value(u64) = std.atomic.Value(u64).init(0),
     done: Atomic = Atomic.init(false),
     measuring: Atomic = Atomic.init(false),
     inspect_requested: Atomic = Atomic.init(false),
@@ -194,6 +195,7 @@ pub const Session = struct {
             if (rc != 0) return error.ModelRunFailed;
             if (s.batch.jammed != 0) return error.CpuJammed;
             total += s.batch.dots;
+            s.progress_dots.store(total, .release);
             s.stats.dots += s.batch.dots;
             s.stats.events += s.batch.event_count;
             s.stats.pc = s.batch.pc;

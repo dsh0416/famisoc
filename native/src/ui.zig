@@ -80,6 +80,27 @@ const Display = struct {
     texture: *c.SDL_Texture,
     frame: [core.pixels]u32 = @splat(0xff000000),
     menu: u8 = 0,
+    rate_time: f64 = 0,
+    rate_frames: u64 = 0,
+    rate_dots: u64 = 0,
+    fn resetRates(d: *Display) void {
+        d.rate_time = app.now();
+        d.rate_frames = 0;
+        d.rate_dots = 0;
+        _ = c.SDL_SetWindowTitle(d.window, "FamiSoC | 0.0 FPS | 0.00x realtime");
+    }
+    fn updateRates(d: *Display, frames: u64, dots: u64, running: bool, current: f64) !void {
+        const elapsed = current - d.rate_time;
+        if (elapsed < 0.5) return;
+        const fps = if (running) @as(f64, @floatFromInt(frames - d.rate_frames)) / elapsed else 0;
+        const realtime = if (running) @as(f64, @floatFromInt(dots - d.rate_dots)) / core.dot_hz / elapsed else 0;
+        var buffer: [128]u8 = undefined;
+        const title = try std.fmt.bufPrintZ(&buffer, "FamiSoC | {d:.1} FPS | {d:.2}x realtime", .{ fps, realtime });
+        try app.check(c.SDL_SetWindowTitle(d.window, title));
+        d.rate_time = current;
+        d.rate_frames = frames;
+        d.rate_dots = dots;
+    }
     pub fn create(scale: i32) !*Display {
         const d = try alloc.create(Display);
         errdefer alloc.destroy(d);
@@ -93,6 +114,7 @@ const Display = struct {
         const t = c.SDL_CreateTexture(r, c.SDL_PIXELFORMAT_ABGR8888, c.SDL_TEXTUREACCESS_STREAMING, 256, 240) orelse return error.TextureFailed;
         try app.check(c.SDL_SetTextureScaleMode(t, c.SDL_SCALEMODE_NEAREST));
         d.* = .{ .window = w, .renderer = r, .texture = t };
+        d.resetRates();
         _ = c.SDL_SetWindowMinimumSize(w, @intFromFloat(256 * content_scale), @intFromFloat((menu_height + 1) * content_scale));
         try d.upload();
         return d;
@@ -199,6 +221,13 @@ fn videoSmoke() !void {
     for (0..2) |_| {
         const d = try Display.create(2);
         defer d.destroy();
+        d.rate_time = 0;
+        try d.updateRates(60, @intFromFloat(core.dot_hz), true, 1);
+        if (!std.mem.eql(u8, std.mem.span(c.SDL_GetWindowTitle(d.window)), "FamiSoC | 60.0 FPS | 1.00x realtime")) return error.TitleRateRegression;
+        try d.updateRates(75, @intFromFloat(core.dot_hz * 1.25), true, 2);
+        if (!std.mem.eql(u8, std.mem.span(c.SDL_GetWindowTitle(d.window)), "FamiSoC | 15.0 FPS | 0.25x realtime")) return error.TitleRateRegression;
+        d.resetRates();
+        if (!std.mem.eql(u8, std.mem.span(c.SDL_GetWindowTitle(d.window)), "FamiSoC | 0.0 FPS | 0.00x realtime")) return error.TitleRateRegression;
         pattern(&d.frame, 0);
         try d.upload();
         try verifyDisplay(d);
@@ -347,6 +376,7 @@ pub fn run(options: app.Options, fixture: ?[]const u8) !void {
                 break :blk if (result == 1) std.mem.span(@as([*:0]const u8, @ptrCast(&path_buffer))) else null;
             };
             if (path) |p| {
+                d.resetRates();
                 if (inspector) |view| view.clear();
                 if (session) |s| {
                     s.destroy();
@@ -362,6 +392,7 @@ pub fn run(options: app.Options, fixture: ?[]const u8) !void {
             }
         }
         if (action == .stop or action == .restart) {
+            d.resetRates();
             if (inspector) |view| view.clear();
             if (session) |s| {
                 s.destroy();
@@ -393,6 +424,7 @@ pub fn run(options: app.Options, fixture: ?[]const u8) !void {
                 generation = s.generation;
             }
             c.SDL_UnlockMutex(s.mutex);
+            try d.updateRates(generation, s.progress_dots.load(.acquire), !s.done.load(.acquire), app.now());
             if (fresh) {
                 try d.upload();
                 if (!saved) if (options.screenshot) |path| {
