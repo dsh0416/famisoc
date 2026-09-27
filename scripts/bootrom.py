@@ -17,6 +17,69 @@ OUTPUT = ROOT / "generated" / "bootrom"
 HOST = "windows-x64" if os.name == "nt" else "linux-x64"
 SUFFIX = ".exe" if os.name == "nt" else ""
 JOBS = min(8, os.cpu_count() or 1)
+ROM_PAGE_SIZE = 1024
+
+
+def pack_rom_pages(data: bytes) -> tuple[bytes, tuple[int, ...]]:
+    """Deduplicate exact 1 KiB pages and pad physical storage to a power of two."""
+    if not data or len(data) % ROM_PAGE_SIZE:
+        raise ValueError("ROM data must contain a nonempty whole number of 1 KiB pages")
+    unique_pages: dict[bytes, int] = {}
+    page_map = []
+    packed = bytearray()
+    for offset in range(0, len(data), ROM_PAGE_SIZE):
+        page = bytes(data[offset:offset + ROM_PAGE_SIZE])
+        if page not in unique_pages:
+            unique_pages[page] = len(unique_pages)
+            packed.extend(page)
+        page_map.append(unique_pages[page])
+    packed.extend(bytes((1 << (len(packed) - 1).bit_length()) - len(packed)))
+    reconstructed = b"".join(
+        packed[page * ROM_PAGE_SIZE:(page + 1) * ROM_PAGE_SIZE] for page in page_map
+    )
+    if reconstructed != data:
+        raise RuntimeError("Packed ROM does not reconstruct the complete original image")
+    return bytes(packed), tuple(page_map)
+
+
+def packed_rom_module(name: str, data: bytes, address_width: int) -> tuple[bytes, str]:
+    """Generate a synchronous ROM plus a small combinational logical-page map."""
+    if address_width < 10 or len(data) != 1 << address_width:
+        raise ValueError("ROM byte count must exactly match its address width")
+    packed, page_map = pack_rom_pages(data)
+    logical_page_width = address_width - 10
+    physical_page_width = (len(packed) // ROM_PAGE_SIZE - 1).bit_length()
+    if physical_page_width:
+        entries = "\n".join(
+            f"      {logical_page_width}'d{logical}: physical_page = "
+            f"{physical_page_width}'d{physical};"
+            for logical, physical in enumerate(page_map)
+        )
+        mapping = f"""  reg [{physical_page_width - 1}:0] physical_page;
+  always @* begin
+    case (address[{address_width - 1}:10])
+{entries}
+      default: physical_page = {physical_page_width}'d0;
+    endcase
+  end
+"""
+        index = "{physical_page, address[9:0]}"
+    else:
+        # A single unique page needs no page bits or address decoder.
+        mapping = ""
+        index = "address[9:0]"
+    rtl = f"""// Exact {len(data)}-byte ROM, {len(set(page_map))} unique 1 KiB pages.
+module ax4010_boot_{name} (
+  input wire clock,
+  input wire [{address_width - 1}:0] address,
+  output reg [7:0] data
+);
+  (* ramstyle = "M9K" *) reg [7:0] rom [0:{len(packed) - 1}];
+  initial $readmemh("../../../generated/bootrom/boot.{name}.packed.hex", rom);
+{mapping}  always @(posedge clock) data <= rom[{index}];
+endmodule
+"""
+    return packed, rtl
 
 
 def toolchain():
@@ -99,9 +162,18 @@ def build():
         vector = int.from_bytes(prg[offset:offset + 2], "little")
         if not 0xc000 <= vector < 0xfffa:
             raise RuntimeError(f"Invalid vector: {vector:04x}")
-    for name, data in (("prg", prg), ("chr", image[16 + 16384:])):
+    rom_modules = []
+    for name, data, address_width in (("prg", prg, 14), ("chr", image[16 + 16384:], 13)):
         (OUTPUT / f"boot.{name}.bin").write_bytes(data)
         (OUTPUT / f"boot.{name}.hex").write_text("".join(f"{b:02x}\n" for b in data), encoding="ascii")
+        packed, rtl = packed_rom_module(name, data, address_width)
+        (OUTPUT / f"boot.{name}.packed.hex").write_text(
+            "".join(f"{b:02x}\n" for b in packed), encoding="ascii"
+        )
+        rom_modules.append(rtl)
+        print(f"Packed {name.upper()}: {len(data)} -> {len(packed)} bytes "
+              "(exact 1 KiB page deduplication)", flush=True)
+    (OUTPUT / "boot_roms.sv").write_text("\n".join(rom_modules), encoding="ascii")
     print(f"Built {OUTPUT / 'boot.nes'}: 16 KiB PRG + 8 KiB CHR; SHA256 {digest(image)}", flush=True)
 
 

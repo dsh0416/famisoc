@@ -74,6 +74,7 @@ Maven 版本范围也可能包含预发布版本：当前库锁解析到 ScalaTe
 | `mise run bootrom:build` | 构建同仓库维护的 cc65＋汇编 NROM-128 启动固件 |
 | `mise run bootrom:run` | 在项目模拟器中运行 Boot ROM 菜单 |
 | `mise run bootrom:test` | 验证固件镜像、PPU 像素、菜单输入和复位 |
+| `mise run fpga:ax4010:boot-test` | 验证 FPGA Boot ROM 接线、内存镜像、真实 CPU/PPU 启动和复位 |
 | `mise run sim:video` | 无窗口验证双缓冲、完整帧发布和缩放 |
 | `mise run video:device` | 实际创建窗口并验证颜色、方向、帧更新、缩放和资源释放 |
 

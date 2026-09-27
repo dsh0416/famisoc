@@ -202,6 +202,11 @@ run = "python scripts/native.py run --rom generated/bootrom/boot.nes"
 description = "Video/SDRAM tests at three clock ratios (Linux/WSL)"
 run = "python scripts/fpga.py"
 
+[tasks."fpga:ax4010:boot-test"]
+description = "Verify the FPGA ROM/nametable bridge and actual CPU/PPU boot (Linux/WSL)"
+depends = ["bootrom:build", "rtl:generate"]
+run = "python scripts/fpga.py boot"
+
 [tasks."cpu:vectors:import"]
 description = "Refresh the pinned offline CPU instruction corpus"
 run = "python scripts/import_cpu_vectors.py"

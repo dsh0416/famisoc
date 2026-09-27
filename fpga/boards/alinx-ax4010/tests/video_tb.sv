@@ -189,6 +189,9 @@ module video_tb #(parameter integer CORE_HALF_PS=23280);
   reg capture_page=0;
   reg previous_page=1;
   integer checked_pixels=0, checked_frames=0, swaps=0;
+  integer picture_pixels=0, vertical_bar_pixels=0;
+  integer first_source_row_pixels=0, last_source_row_pixels=0;
+  reg [15:0] previous_pixel_rgb, doubled_row_rgb [0:511];
   integer palette_table [0:63];
   reg [8:0] palette_input;
   wire [15:0] palette_output;
@@ -215,30 +218,39 @@ module video_tb #(parameter integer CORE_HALF_PS=23280);
     assert(capture_pixels==int'(y)*256+int'(x)) else $fatal(1,"Partial capture");
     if(expected_pattern)
       expected[capture_page][capture_pixels]={3'b0,
-        ((x==0 || x==255 || y==0 || y==239) ? 6'h30 : {y[7:6],x[7:4]})};
+        ((x==0 || x==255 || y==8 || y==231) ? 6'h30 : {y[7:6],x[7:4]})};
     else expected[capture_page][capture_pixels]={emphasis,color};
     capture_pixels++;
     if(frame_end) assert(capture_pixels==61440) else $fatal(1,"Incomplete frame");
   end
   always @(posedge clock) begin : check_outputs
-    integer hh,vv;
-    reg tick,shown,page;
+    integer hh,vv,source_x,source_y;
+    reg tick,shown,page,in_picture,pattern;
     reg [15:0] expected_rgb;
     hh=int'(dut.h); vv=int'(dut.v); tick=dut.pixel_tick;
-    shown=available; page=dut.display_page;
+    shown=available; page=dut.display_page; pattern=dut.direct_pattern;
+    // Center a 2x 256x224 crop in the unchanged 640x480 VGA raster.
+    // Derive the source coordinates independently of the DUT's cache addresses.
+    in_picture=hh>=64 && hh<576 && vv>=16 && vv<464;
+    source_x=(hh-64)/2;
+    source_y=(vv-16)/2+8;
     if(!reset) begin
       if(page!=previous_page) begin
         assert(hh==1 && vv==480 && !tick) else $fatal(1,"Page switch outside vblank");
         previous_page=page; swaps++; shown_number=capture_number;
       end
       if(tick) begin
+        if(hh==0 && vv==0) begin
+          picture_pixels=0; vertical_bar_pixels=0;
+          first_source_row_pixels=0; last_source_row_pixels=0;
+        end
         expected_rgb=0;
-        if(hh>=64 && hh<576 && vv<480) begin
-          if(dut.direct_pattern)
-            expected_rgb=to_rgb({3'b0,((hh==64 || hh==575 || vv==0 || vv==479) ?
+        if(in_picture) begin
+          if(pattern)
+            expected_rgb=to_rgb({3'b0,((hh==64 || hh==575 || vv==16 || vv==463) ?
               6'h30 : {2'(vv>>7),4'((hh-64)>>5)})});
           else if(shown)
-            expected_rgb=to_rgb(expected[page][(vv/2)*256+(hh-64)/2]);
+            expected_rgb=to_rgb(expected[page][source_y*256+source_x]);
         end
         #1;
         assert(hs==!(hh>=656 && hh<752)) else $fatal(1,"HS timing");
@@ -246,8 +258,26 @@ module video_tb #(parameter integer CORE_HALF_PS=23280);
         assert({r,g,b}==expected_rgb) else
           $fatal(1,"RGB mismatch x=%0d y=%0d actual=%h expected=%h",hh,vv,{r,g,b},expected_rgb);
         assert(!fault) else $fatal(1,"Video fault");
-        if((shown || dut.direct_pattern) && hh>=64 && hh<576 && vv<480) checked_pixels++;
+        if(hh<640 && (vv<16 || (vv>=464 && vv<480))) vertical_bar_pixels++;
+        if((shown || pattern) && in_picture) begin
+          checked_pixels++; picture_pixels++;
+          if(shown && !pattern) begin
+            if(source_y==8) first_source_row_pixels++;
+            if(source_y==231) last_source_row_pixels++;
+            if((hh-64)%2==1)
+              assert({r,g,b}==previous_pixel_rgb) else $fatal(1,"Horizontal 2x replication");
+            if((vv-16)%2==0) doubled_row_rgb[hh-64]={r,g,b};
+            else assert({r,g,b}==doubled_row_rgb[hh-64]) else $fatal(1,"Vertical 2x replication");
+            previous_pixel_rgb={r,g,b};
+          end
+        end
         if(shown && hh==799 && vv==479) begin
+          assert(picture_pixels==512*448) else $fatal(1,"Incomplete 512x448 viewport");
+          assert(vertical_bar_pixels==640*32) else $fatal(1,"Incomplete top/bottom black bars");
+          if(!pattern) begin
+            assert(first_source_row_pixels==512*2) else $fatal(1,"Missing first cropped source row 8");
+            assert(last_source_row_pixels==512*2) else $fatal(1,"Missing last cropped source row 231");
+          end
           checked_frames++;
           $display("frame %0d checked, swaps=%0d, pixels=%0d",checked_frames,swaps,checked_pixels);
         end

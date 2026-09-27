@@ -27,7 +27,7 @@ module ax4010_video (
   wire begin_capture = pixel_frame_start && capture_sync[1] != capture_seen;
   wire capture_pixel = pixel_valid && (capturing || begin_capture);
   wire use_pattern = begin_capture ? diagnostic_mode : pattern_mode;
-  wire border = pixel_x == 0 || pixel_x == 255 || pixel_y == 0 || pixel_y == 239;
+  wire border = pixel_x == 0 || pixel_x == 255 || pixel_y == 8 || pixel_y == 231;
   wire [8:0] capture_data = use_pattern ?
       {3'b0, (border ? 6'h30 : {pixel_y[7:6],pixel_x[7:4]})} :
       {pixel_emphasis,pixel_color};
@@ -68,6 +68,12 @@ module ax4010_video (
 
   reg pixel_tick;
   reg [9:0] h, v;
+  // Crop source rows 0..7 and 232..239, then center the remaining 256x224
+  // image at 2x in 640x480. Each source pixel occupies exactly 2x2 pixels.
+  localparam [9:0] PICTURE_LEFT = 64, PICTURE_RIGHT = 576;
+  localparam [9:0] PICTURE_TOP = 16, PICTURE_BOTTOM = 464;
+  wire picture_active = h >= PICTURE_LEFT && h < PICTURE_RIGHT &&
+                        v >= PICTURE_TOP && v < PICTURE_BOTTOM;
   reg display_page, write_page, pending_frame, capture_started;
   reg [7:0] write_line;
   reg read_pending;
@@ -100,6 +106,9 @@ module ax4010_video (
     .sdram_we_n(sdram_we_n), .sdram_dqm(sdram_dqm), .sdram_dq(sdram_dq)
   );
 
+  // Keep all 240 source rows in SDRAM and prefetch through the black margins.
+  // Centering the crop makes source_y = (v - 16)/2 + 8 = v/2, so the cache
+  // addressing and complete-frame publication need no crop-specific offset.
   // The cache for line N+1 is filled while the second copy of line N scans.
   // The 31.75 us lead time exceeds a write burst + refresh + read burst.
   (* ramstyle = "M9K" *) reg [8:0] scanlines [0:511];
@@ -114,7 +123,8 @@ module ax4010_video (
   wire [15:0] rgb;
   ax4010_palette palette (.pixel(scan_pixel), .rgb(rgb));
   wire [9:0] active_h = h - 10'd64;
-  wire direct_border = h == 64 || h == 575 || v == 0 || v == 479;
+  wire direct_border = h == PICTURE_LEFT || h == PICTURE_RIGHT - 1'b1 ||
+                       v == PICTURE_TOP || v == PICTURE_BOTTOM - 1'b1;
   wire [5:0] direct_color = direct_border ? 6'h30 : {v[8:7],active_h[8:5]};
   wire [15:0] direct_rgb;
   ax4010_palette direct_palette (.pixel({3'b0,direct_color}), .rgb(direct_rgb));
@@ -170,14 +180,14 @@ module ax4010_video (
         vga_hs <= !(h >= 656 && h < 752);
         vga_vs <= !(v >= 490 && v < 492);
         vga_r <= 0; vga_g <= 0; vga_b <= 0;
-        if (h >= 64 && h < 576 && v < 480) begin
+        if (picture_active) begin
           if (direct_pattern) begin
             vga_r <= direct_rgb[15:11]; vga_g <= direct_rgb[10:5]; vga_b <= direct_rgb[4:0];
           end else if (cache_hit) begin
             vga_r <= rgb[15:11]; vga_g <= rgb[10:5]; vga_b <= rgb[4:0];
           end
         end
-        if (h == 64 && v < 480 && frame_available && !cache_hit) underrun <= 1;
+        if (h == PICTURE_LEFT && picture_active && frame_available && !cache_hit) underrun <= 1;
         // No reads are in flight when a completed frame is published here.
         if (h == 0 && v == 480 && pending_frame) begin
           display_page <= write_page;

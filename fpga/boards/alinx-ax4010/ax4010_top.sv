@@ -77,11 +77,21 @@ module ax4010_top (
   wire [7:0] pixel_x, pixel_y;
   wire [5:0] pixel_color;
   wire [2:0] pixel_emphasis;
+  wire [7:0] cartridge_read_data, cartridge_read_mask, ppu_memory_read_data;
+
+  ax4010_boot_memory boot_memory (
+    .clock(master_clock), .reset(core_reset),
+    .cpu_address(cartridge_address), .cpu_read_data(cartridge_read_data),
+    .cpu_read_mask(cartridge_read_mask), .ppu_address(ppu_memory_address),
+    .ppu_write(ppu_memory_write), .ppu_write_data(ppu_memory_write_data),
+    .ppu_read_data(ppu_memory_read_data)
+  );
 
   // The complete console core includes CPU/APU, OAM DMA, PPU register access,
-  // NMI generation, background/sprite pipelines and pixel timing. External
-  // cartridge, controller and PPU memory buses remain unpopulated. The VGA
-  // framebuffer uses SDRAM separately from the PPU address space.
+  // NMI generation, background/sprite pipelines and pixel timing. The built-in
+  // NROM boot cartridge supplies PRG, CHR and horizontally mirrored nametables.
+  // No controller is attached: drive its data bits low rather than reading
+  // floating CPU open-bus bits as buttons. SDRAM remains the VGA framebuffer.
   FamiConsole console (
     .clock                    (master_clock),
     .reset                    (core_reset),
@@ -90,18 +100,18 @@ module ax4010_top (
     .io_controllers_read      (controller_read),
     .io_controllers_write     (controller_write),
     .io_controllers_readData  (8'h00),
-    .io_controllers_readMask  (8'h00),
+    .io_controllers_readMask  (8'h1f),
     .io_cartridge_address     (cartridge_address),
     .io_cartridge_writeData   (cartridge_write_data),
     .io_cartridge_read        (cartridge_read),
     .io_cartridge_write       (cartridge_write),
-    .io_cartridge_readData    (8'h00),
-    .io_cartridge_readMask    (8'h00),
+    .io_cartridge_readData    (cartridge_read_data),
+    .io_cartridge_readMask    (cartridge_read_mask),
     .io_ppuMemory_address     (ppu_memory_address),
     .io_ppuMemory_read        (ppu_memory_read),
     .io_ppuMemory_write       (ppu_memory_write),
     .io_ppuMemory_writeData   (ppu_memory_write_data),
-    .io_ppuMemory_readData    (8'h00),
+    .io_ppuMemory_readData    (ppu_memory_read_data),
     .io_cpuEnable             (cpu_enable),
     .io_ppuEnable             (ppu_enable),
     .io_apuEnable             (apu_enable),
