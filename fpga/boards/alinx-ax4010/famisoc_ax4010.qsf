@@ -2,7 +2,6 @@ set_global_assignment -name FAMILY "Cyclone IV E"
 set_global_assignment -name DEVICE EP4CE10F17C8
 set_global_assignment -name TOP_LEVEL_ENTITY ax4010_top
 set_global_assignment -name VERILOG_FILE ax4010_pll.v
-set_global_assignment -name VERILOG_FILE ax4010_fir_rom.v
 set_global_assignment -name VERILOG_FILE ax4010_oam.v
 set_global_assignment -name SYSTEMVERILOG_FILE ax4010_top.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ax4010_boot_memory.sv
@@ -36,6 +35,9 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/Triang
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/Noise.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/ApuCore.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/NonlinearMixer.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/MixerRom.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/FirCoefficients.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/FirCoefficientRom.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/history_256x16.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/Pcm48k.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/ApuAudio.sv

@@ -79,7 +79,7 @@ NTSC 周期表以 CPU 周期计，不再额外乘 2。写模式或周期不会�
 
 ## 混音与 PCM
 
-混音采用 NESdev 的两个非线性分支公式，离线展开为 Chisel 常量 LUT：
+混音采用 NESdev 的两个非线性分支公式，离线生成整数查表：
 
 ```text
 pulse = 95.88 / (8128/(p1+p2) + 100)
@@ -87,10 +87,18 @@ tnd   = 159.79 / (1/(t/8227 + n/12241 + d/22638) + 100)
 ```
 
 输入和为零时该分支为零。分支分别量化到以 32767 为满量程的整数后相加。
-TND 使用完整 `16*16*128` 查表，因此保留 `$4011` 对 Triangle/Noise 增益的非线性影响，
-不使用 `3*T+2*N+D` 的压缩近似。这仍是经验模拟电路模型，不是某块主板的实测标定。
+TND 沿 `14*T+9*N+5*D` 的校准导纳轴使用 981 项查表，保留 `$4011` 对
+Triangle/Noise 增益的非线性影响；对全部输入组合，相对于上式的最大 Q15 误差为
+137（满幅的 0.42%）。这是现有模型的量化选择，不是本次存储压缩新增的误差。
+它仍是经验模拟电路模型，不是某块主板的实测标定。
 
-音频链路全部在 Chisel 中：
+`NonlinearMixer` 使用一拍同步 ROM：TND 占两块 M9K，小 pulse 表保持逻辑实现，
+两支在同一边沿取样。`mixed` 在复位时为零，第一个非复位边沿之后有效；它比
+APU DAC debug 电平晚一个主时钟。DAC 寄存器只在 CPU enable 边沿改变，因此在
+下一次 CPU enable 之前早已稳定。PCM 的 CPU 取样使能和输出期限保持不变。
+仿真 DAC 日志延后存储以对齐查表结果，但记录的时间戳仍是原 DAC 事件边沿。
+
+音频链路由 Scala/Chisel 生成，ROM 使用内联 SystemVerilog：
 
 1. CPU 频率取样，三级 CIC /8，DC 增益归一化，抑制降采样镜像。
 2. 128-tap Blackman 窗 sinc FIR，18 kHz 截止，64 分数相位间隔，18 位小数系数。
@@ -103,19 +111,22 @@ TND 使用完整 `16*16*128` 查表，因此保留 `$4011` 对 Triangle/Noise �
 滤波器是当前数字输出的设计选择，不是对某版 Famicom 模拟滤波器的逐元件复刻。
 系数截断、CIC 通带衰减与分数相位量化均是已知近似。
 
-FIR 系数存入 `8320 × 20 bit` 同步只读存储器；历史样本存入 `256 × 16 bit`
+FIR 的 `64 × 128 = 8192` 个系数按每 16 个 tap 分为八个同步 ROM bank，
+各 bank 跨越全部 64 个 phases，宽度由实际系数自动推导，当前依次为
+`8, 11, 13, 17, 17, 13, 11, 7` 位。读取后符号扩展回 20 位，所有系数、
+phase/tap 数量、乘加运算及滤波频响不变。bank 选择与数据同拍寄存，禁用读取时
+保持原输出；在 AX4010 上系数存储从 20 块 M9K 降至 14 块。
+历史样本存入 `256 × 16 bit`
 同步循环 RAM，不再移动 128 个样本或复制整组 snapshot。每次仅使用最近 128 个样本，
 额外槽位防止 MAC 读取期间的新 CIC 写入覆盖旧窗口，并允许使用自然回绕的 8-bit 地址。
 历史覆盖约 0.572 ms；256 槽的物理容量不增加滤波延迟，也不是声卡播放缓冲。
 同步读提前一个主时钟发起，仍保持原来的 129 周期输出时刻。
 复位只清空有效样本计数和控制状态，未填充的历史按零参与运算，RAM 本身不清零。
 
-Scala 在展开时生成 `generated/rom/pcm-fir.hex`（20-bit 二进制补码），RTL 通过
-`$readmemh` 初始化系数 ROM。当前引用展开机器上的绝对路径，以支持仿真器的独立工作目录；
-移动仓库或切换 Windows/WSL 后，需要重新展开 RTL，综合时也必须保留该 hex 文件。
-生成的 `filelist.f` 已加入 `+define+ENABLE_INITIAL_MEM_`，使 ROM 初始化在禁用随机初始化时
-仍然生效；若手动导入 `.sv` 而不使用文件清单，必须在工具中定义 `ENABLE_INITIAL_MEM_`。
-尚未在指定 FPGA 上验证 LUT/寄存器到 BRAM 的映射、资源占用和时序收敛。
+Scala 将 FIR 和 mixer 的定宽初始化常量直接写入生成的 `FirCoefficientRom.sv` 和
+`MixerRom.sv`。仿真与 FPGA 使用相同 ROM 模块，不再需要板级 FIR 替代实现、
+运行时 hex 文件或展开机器的绝对路径。生成 RTL 可直接在 Windows/WSL 之间使用。
+音频 ROM 初始化不依赖 `ENABLE_INITIAL_MEM_`；其他生成模块仍沿用文件清单中的宏配置。
 
 `pcmValid` 仅持续一个主时钟，没有 ready/backpressure。接收方必须接收每个样本；
 I2S 或其他独立时钟音频设备应使用 FIFO/跨时钟接口，不能把这个带单周期抖动的使能当外部音频时钟。
@@ -135,6 +146,10 @@ Windows 使用 WSL，在 WSL 内安装 mise 工具链后运行同一任务。
 `Sim` 是独立 sbt 配置，源码位于 `src/sim/scala`；普通 `sbt test` 不启动原生仿真器。
 
 Scala 检查展开、混音量化和所有 FIR 相位的 DC 增益及阻带。
+`FirCoefficientStorageSpec` 检查八个 bank 精确重建全部系数；`FirCoefficientsSpec`
+检查所有地址的一拍读、符号扩展、跨 bank 选择和禁用保持。`AudioEquivalenceSpec`
+比较同步 mixer 与旧组合查表在 3/12 时钟采样间隔下的输入一致性，并在真实
+APU/PCM 上逐样本比较寄存器写入、DMC DMA/IRQ 与 warm reset 前后的 PCM 和期限。
 ChiselSim 驱动 Verilator 对生成的 RTL 验证帧时间线、3/4 周期写延迟、IRQ、长度装载竞争、
 Pulse duty/周期/sweep、包络、Triangle 32 步/保持/超声波、Noise 两种模式全部 16 个周期及 open bus。
 独立 PCM 测试检查每个样本的绝对主时钟位置、DC 衰减、1 kHz 通带及 30 kHz 混叠抑制，

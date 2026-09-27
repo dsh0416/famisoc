@@ -126,6 +126,93 @@ class PpuSpec extends AnyFlatSpec with ChiselSim with PeekPokeAPI {
     }
   }
 
+  "PPU open-bus decay" should "refresh only driven groups and count enabled dots exactly" in {
+    simulate(new PpuCore) { dut =>
+      val decayDots = 1786840
+      dut.io.memory.readData.poke(0xff)
+      def resetPpu(): Unit = {
+        dut.io.enable.poke(true)
+        dut.io.cpu.address.poke(0x2000); dut.io.cpu.writeData.poke(0)
+        dut.io.cpu.read.poke(false); dut.io.cpu.readStart.poke(false)
+        dut.io.cpu.write.poke(false); dut.io.cpu.writeStart.poke(false)
+        dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
+      }
+      def write(register: Int, value: Int): Unit = {
+        dut.io.cpu.address.poke(0x2000 | register); dut.io.cpu.writeData.poke(value)
+        dut.io.cpu.write.poke(true); dut.clock.step(); dut.io.cpu.write.poke(false)
+      }
+      def address(value: Int): Unit = {
+        write(6, value >> 8); write(6, value & 255); dut.clock.step(3)
+      }
+      def read(register: Int, expected: Int, start: Boolean = false): Unit = {
+        dut.io.cpu.address.poke(0x2000 | register)
+        if (start) {
+          dut.io.cpu.readStart.poke(true); dut.clock.step(); dut.io.cpu.readStart.poke(false)
+        }
+        dut.io.cpu.read.poke(true); dut.io.cpu.readData.expect(expected)
+        dut.clock.step(); dut.io.cpu.read.poke(false)
+      }
+      def expectBus(value: Int): Unit = {
+        // Observe a write-only register without issuing a refreshing read.
+        dut.io.cpu.address.poke(0x2000); dut.io.cpu.readData.expect(value)
+      }
+
+      withClue("writes refresh every bit; disabled dots do not age the latch: ") {
+        resetPpu()
+        dut.io.enable.poke(false)
+        write(2, 0xff) // Writes to the read-only status register still drive the latch.
+        dut.clock.step(32); expectBus(0xff)
+        dut.io.enable.poke(true); dut.clock.step(decayDots - 1); expectBus(0xff)
+        dut.clock.step(); expectBus(0)
+        dut.clock.step(3); expectBus(0) // Expired counters saturate instead of wrapping.
+      }
+
+      withClue("palette reads refresh bits 0-5 but retain the age of bits 6-7: ") {
+        resetPpu()
+        address(0x3f00); write(7, 0x3f); address(0x3f00)
+        write(2, 0xff); dut.clock.step(decayDots - 16)
+        read(7, 0xff) // Upper bits come from open bus, not palette RAM.
+        dut.clock.step(14); expectBus(0xff)
+        dut.clock.step(); expectBus(0x3f)
+        dut.clock.step(decayDots - 16); expectBus(0x3f)
+        dut.clock.step(); expectBus(0)
+      }
+
+      withClue("status reads refresh bits 5-7 but retain the age of bits 0-4: ") {
+        resetPpu()
+        // More than eight sprites with Y=0 set overflow on scanline zero.
+        // Keep background disabled so sprite-zero hit remains clear.
+        write(3, 0)
+        for (_ <- 0 until 256) write(4, 0)
+        write(1, 0x10)
+        dut.clock.stepUntil(dut.io.debug.scanline, 241, 90000)
+        dut.clock.step(2)
+        write(1, 0); dut.clock.step() // Preserve overflow/vblank while stopping rendering.
+        write(2, 0xff); dut.clock.step(16)
+        read(2, 0xbf, start = true)
+        dut.clock.step(decayDots - 19); expectBus(0xbf)
+        dut.clock.step(); expectBus(0xa0)
+        dut.clock.step(17); expectBus(0xa0)
+        dut.clock.step(); expectBus(0)
+      }
+
+      for (register <- Seq(4, 7)) {
+        withClue(s"register $register reads refresh all eight bits: ") {
+          resetPpu()
+          if (register == 4) {
+            write(3, 0); write(4, 0xff); write(3, 0); dut.clock.step()
+          } else {
+            address(0x2000); read(7, 0); dut.clock.step(3)
+          }
+          write(2, 0xff); dut.clock.step(decayDots - 16)
+          read(register, 0xff)
+          dut.clock.step(decayDots - 1); expectBus(0xff)
+          dut.clock.step(); expectBus(0)
+        }
+      }
+    }
+  }
+
   "PPU background renderer" should "emit one ordered 256x240 palette-index frame" in {
     simulate(new PpuHarness) { dut =>
       val bench = new Bench(dut)

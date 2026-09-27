@@ -71,9 +71,11 @@ class PpuCore(inspector: Boolean = false) extends Module {
   val ioLatch = RegInit(0.U(8.W))
   // The dynamic I/O latch decays without refresh. Use a deterministic ~20-frame
   // time constant; status/palette reads refresh only the bits they drive.
-  val latchAge = RegInit(VecInit(Seq.fill(8)(0.U(21.W))))
-  for (bit <- 0 until 8) {
-    when(io.enable && latchAge(bit) =/= 0.U) { latchAge(bit) := latchAge(bit) - 1.U }
+  // Bits 0-4, bit 5, and bits 6-7 have three distinct refresh histories. Bits
+  // within each group always reset, refresh, and decay together.
+  val latchAge = RegInit(VecInit(Seq.fill(3)(0.U(21.W))))
+  for (group <- 0 until 3) {
+    when(io.enable && latchAge(group) =/= 0.U) { latchAge(group) := latchAge(group) - 1.U }
   }
   val oamAddress = RegInit(0.U(8.W))
   val cpuRegister = io.cpu.address(2, 0)
@@ -239,7 +241,9 @@ class PpuCore(inspector: Boolean = false) extends Module {
   when(io.cpu.writeStart && cpuRegister === 0.U) { control := io.cpu.writeData }
   when(io.cpu.writeStart && cpuRegister === 1.U) { maskWrite := io.cpu.writeData }
 
-  val latchedBus = ioLatch & VecInit(latchAge.map(_ =/= 0.U)).asUInt
+  val latchAlive = Cat(Fill(2, latchAge(2) =/= 0.U), latchAge(1) =/= 0.U,
+    Fill(5, latchAge(0) =/= 0.U))
+  val latchedBus = ioLatch & latchAlive
   val status = Cat(Mux(io.cpu.read, statusVblank, vblank), spriteZeroHit, spriteOverflow, latchedBus(4, 0))
   val paletteRead = Cat(latchedBus(7, 6), readPalette(paletteIndex(cpuPpuAddress)) & Mux(mask(0), "h30".U, "h3f".U))
   io.cpu.readData := MuxLookup(cpuRegister, latchedBus)(Seq(
@@ -307,14 +311,15 @@ class PpuCore(inspector: Boolean = false) extends Module {
     switch(cpuRegister) {
       is(2.U) {
         ioLatch := status
-        for (bit <- 5 until 8) { latchAge(bit) := 1786840.U }
+        latchAge(1) := 1786840.U
+        latchAge(2) := 1786840.U
       }
       is(4.U) { ioLatch := Mux(oamRendering, oamReadLatch, cpuOamData); latchAge.foreach(_ := 1786840.U) }
       is(7.U) {
         ioLatch := Mux(cpuPalette, paletteRead, readBuffer)
-        for (bit <- 0 until 8) {
-          when(!cpuPalette || (bit < 6).B) { latchAge(bit) := 1786840.U }
-        }
+        latchAge(0) := 1786840.U
+        latchAge(1) := 1786840.U
+        when(!cpuPalette) { latchAge(2) := 1786840.U }
       }
     }
   }

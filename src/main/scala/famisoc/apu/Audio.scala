@@ -2,9 +2,6 @@ package famisoc.apu
 
 import chisel3._
 import chisel3.util._
-import chisel3.util.experimental.loadMemoryFromFileInline
-import java.nio.charset.StandardCharsets
-import java.nio.file.{Files, Paths}
 
 object AudioTables {
   val scale = 32767.0
@@ -51,18 +48,11 @@ object AudioTables {
     quantized.toSeq
   }
   val highPassAlpha = math.round(math.exp(-2 * math.Pi * 90.0 / 48000) * (1 << 20)).toInt
-
-  // Materialized during elaboration; absolute paths also work in simulator workdirs.
-  def firFile: String = {
-    val path = Paths.get("generated", "rom", "pcm-fir.hex").toAbsolutePath.normalize()
-    Files.createDirectories(path.getParent)
-    val contents = fir.map(c => f"${c & 0xfffff}%05x").mkString("", "\n", "\n")
-    Files.write(path, contents.getBytes(StandardCharsets.US_ASCII))
-    path.toString.replace('\\', '/')
-  }
 }
 
-/** Published NES nonlinear DAC model, rounded to a positive Q15 full-scale value. */
+/** Nonlinear DAC model with one-clock lookup latency and positive Q15 output.
+  * The first non-reset clock captures a valid level; reset-visible output is zero.
+  */
 class NonlinearMixer extends Module {
   val io = IO(new Bundle {
     val pulse1 = Input(UInt(4.W))
@@ -72,11 +62,14 @@ class NonlinearMixer extends Module {
     val dmc = Input(UInt(7.W))
     val level = Output(UInt(16.W))
   })
-  val pulse = VecInit(AudioTables.pulse.map(_.U(16.W)))(io.pulse1 +& io.pulse2)
   val tndIndex = (io.triangle * AudioTables.triangleWeight.U +&
     io.noise * AudioTables.noiseWeight.U +& io.dmc * AudioTables.dmcWeight.U)(9, 0)
-  val tnd = VecInit(AudioTables.tnd.map(_.U(16.W)))(tndIndex)
-  io.level := pulse + tnd
+  val rom = Module(new MixerRom)
+  rom.io.clock := clock
+  rom.io.pulseAddress := io.pulse1 +& io.pulse2
+  rom.io.tndAddress := tndIndex
+  val initialized = RegNext(true.B, false.B)
+  io.level := Mux(reset.asBool || !initialized, 0.U, rom.io.pulse +& rom.io.tnd)
 }
 
 /** NTSC master clock -> 48 kHz PCM, independent of APU register logic.
@@ -177,9 +170,10 @@ class Pcm48k extends Module {
   when(readEnable && readTap < readCount && decimate) {
     assert(readAddress =/= writePointer, "PCM history overwritten during MAC")
   }
-  val coefficients = SyncReadMem(AudioTables.fir.size, SInt(20.W))
-  loadMemoryFromFileInline(coefficients, AudioTables.firFile)
-  val coefficient = coefficients.read(Cat(Mux(pending, requestPhase, filterPhase), readTap), readEnable)
+  val coefficients = Module(new FirCoefficients)
+  coefficients.io.address := Cat(Mux(pending, requestPhase, filterPhase), readTap)
+  coefficients.io.enable := readEnable
+  val coefficient = coefficients.io.coefficient
   val product = Cat(0.U(1.W), sample).asSInt * coefficient
   val sum = accumulator + product
   when(busy) {

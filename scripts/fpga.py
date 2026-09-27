@@ -13,16 +13,16 @@ def test(action="video"):
     output = ROOT / "build/ax4010"
     output.mkdir(parents=True, exist_ok=True)
     if action == "boot":
-        # Use the portable generated OAM in simulation and the board FIR ROM's
-        # identical synchronous interface with a host-independent init path.
+        # Use the portable generated OAM in simulation. Audio ROMs embed their
+        # exact constants in generated RTL and work on both Windows and WSL.
         console = ROOT / "generated/console"
         sources = [console / line.replace("\\", "/") for line in (console / "filelist.f").read_text().splitlines()
-                   if line.endswith(".sv") and line != "coefficients_8192x20.sv"]
+                   if line.endswith(".sv")]
         model = output / "boot-sim"
         run(["verilator", "--binary", "--timing", "--assert", "--top-module", "boot_tb",
              "-j", "4", "-Wno-PINMISSING", "-Wno-TIMESCALEMOD", "--Mdir", model,
              board / "tests/boot_tb.sv", board / "ax4010_boot_memory.sv",
-             board / "ax4010_fir_rom.v", ROOT / "generated/bootrom/boot_roms.sv", *sources],
+             ROOT / "generated/bootrom/boot_roms.sv", *sources],
             cwd=board, log=output / "boot-sim-build.log")
         print(run([model / "Vboot_tb"], cwd=board, log=output / "boot-sim.log"), end="", flush=True)
         return

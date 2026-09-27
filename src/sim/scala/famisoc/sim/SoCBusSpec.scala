@@ -8,7 +8,7 @@ import org.scalatest.flatspec.AnyFlatSpec
 
 class SoCHarness extends BusSoC {
   val capture = IO(new CapturePort)
-  val recorder = Module(new SampleCapture)
+  val recorder = Module(new SampleCapture(mixedLatency = 1))
   recorder.io.cpuEnable := io.cpuEnable
   recorder.io.valid := io.pcmValid
   recorder.io.pcm := io.pcm

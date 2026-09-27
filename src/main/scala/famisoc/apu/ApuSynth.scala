@@ -31,6 +31,10 @@ class ApuAudio extends Module {
   mixer.io.dmc := core.io.debug.dmc
   io.mixed := mixer.io.level
   val pcm = Module(new Pcm48k)
+  // DAC registers change only on cpuEnable. The synchronous mixer settles on
+  // the following master clock, well before the next enable twelve clocks later.
+  // Keep PCM's enable unchanged: it consumes the same pre-edge DAC value as the
+  // original combinational mixer, including coincident APU writes and DMC ticks.
   pcm.io.cpuEnable := io.cpuEnable
   pcm.io.level := mixer.io.level
   io.pcmValid := pcm.io.valid

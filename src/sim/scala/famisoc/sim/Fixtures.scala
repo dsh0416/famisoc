@@ -37,7 +37,8 @@ class CapturePort extends Bundle {
 /** Circular capture RAM lets Scala step 65k clocks between reads. No clock
   * gating or backpressure is applied to the DUT. Readers detect ring overflow.
   */
-class SampleCapture extends Module {
+class SampleCapture(mixedLatency: Int = 0) extends Module {
+  require(mixedLatency == 0 || mixedLatency == 1)
   val io = IO(new Bundle {
     val cpuEnable = Input(Bool())
     val valid = Input(Bool())
@@ -56,17 +57,22 @@ class SampleCapture extends Module {
   val dacCount = RegInit(0.U(32.W))
   val lastLevels = RegInit(0.U(23.W))
   val seenDac = RegInit(false.B)
+  // Align the level fields with the mixer's registered lookup. Keep the DAC
+  // timestamp at its original APU edge, even though its record is stored later.
+  val mixedLevels = if (mixedLatency == 1) RegNext(io.levels, 0.U) else io.levels
+  val afterCpu = RegNext(io.cpuEnable, false.B)
+  val dacReady = if (mixedLatency == 1) RegNext(afterCpu, false.B) else afterCpu
   // The output registers are visible one edge after their event. 'cycles'
   // therefore contains the original post-edge timestamp, with no +1 offset.
   when(io.valid) {
-    pcmMemory(pcmCount(9, 0)) := Cat(cycles, io.levels, io.mixed, io.pcm.asUInt)
+    pcmMemory(pcmCount(9, 0)) := Cat(cycles, mixedLevels, io.mixed, io.pcm.asUInt)
     pcmCount := pcmCount + 1.U
   }
-  when(RegNext(io.cpuEnable, false.B) && (!seenDac || lastLevels =/= io.levels)) {
-    dacMemory(dacCount(12, 0)) := Cat(cycles, cpuCycles, io.levels, io.mixed)
+  when(dacReady && (!seenDac || lastLevels =/= mixedLevels)) {
+    dacMemory(dacCount(12, 0)) := Cat(cycles - mixedLatency.U, cpuCycles, mixedLevels, io.mixed)
     dacCount := dacCount + 1.U
     seenDac := true.B
-    lastLevels := io.levels
+    lastLevels := mixedLevels
   }
   io.port.pcmCount := pcmCount; io.port.dacCount := dacCount
   // Consecutive records are packed least-significant first, wrapping in each ring.
@@ -78,7 +84,7 @@ class SampleCapture extends Module {
 
 class AudioHarness extends ApuSynth {
   val capture = IO(new CapturePort)
-  val recorder = Module(new SampleCapture)
+  val recorder = Module(new SampleCapture(mixedLatency = 1))
   recorder.io.cpuEnable := io.cpuEnable
   recorder.io.valid := io.pcmValid
   recorder.io.pcm := io.pcm

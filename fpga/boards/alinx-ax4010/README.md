@@ -11,9 +11,11 @@ to the exact rational NTSC master clock (50 MHz x 189 / 440 =
 Chisel-generated complete `FamiConsole`: 2A03 CPU, ALU, OAM DMA, CPU RAM/bus,
 PPU registers, NMI, background/sprite rendering pipelines, APU channels,
 nonlinear mixer, CIC/FIR resampler, DC blocker, and 48 kHz signed PCM output.
-The AX4010-specific `ax4010_fir_rom.v` preserves the generated memory interface
-while giving Quartus a synchronous template that maps the FIR coefficients into
-M9K block RAM instead of logic cells.
+The generated `FirCoefficientRom.sv` stores the exact FIR coefficients in eight
+banks with widths derived from their values, using 14 M9Ks. `MixerRom.sv` places
+the TND table in two M9Ks and keeps the small pulse table in logic. Both embed
+their initialization constants and are shared with simulation; there is no
+board-specific FIR replacement or external audio ROM initialization file.
 
 Generate RTL from the repository root, then compile:
 
@@ -135,11 +137,14 @@ pages 4, 11 and 12. F16 is explicitly released from its nCEO function for SDRAM 
 
 ## Verification
 
-Quartus Prime Lite 25.1 fits the Boot ROM and cropped VGA build in
-9,286 / 10,320 logic elements (90%), 282,112 / 423,936 memory bits (67%),
-39 / 46 M9Ks, 20 multiplier elements and two PLLs (2026-09-27 build).
+Quartus Prime Lite 25.1 fits the Boot ROM and cropped VGA build with the banked
+FIR ROM, synchronous mixer and grouped PPU open-bus decay counters in
+8,328 / 10,320 logic elements (81%), 233,984 / 423,936 memory bits (55%),
+35 / 46 M9Ks, 20 multiplier elements and two PLLs (2026-09-27 build).
+This saves 958 logic elements and four M9Ks against the preceding build,
+leaving 1,992 logic elements and 11 M9Ks for expansion.
 All three timing corners pass; worst setup slack is 1.648 ns and worst hold
-slack is 0.140 ns. Setup/hold requirements are fully constrained, including
+slack is 0.152 ns. Setup/hold requirements are fully constrained, including
 the SDRAM interface. One PLL is fed through a non-dedicated clock path;
 Quartus reports reduced jitter compensation for that PLL.
 
@@ -174,6 +179,8 @@ protection, and 491,520 pixels across eight complete menu frames, including
 a warm reset with retained RAM contents. Its task builds both firmware and RTL.
 
 The 2026-09-27 USB capture check measured a 512x448 picture with black margins
-after programming this build. The captured picture was shifted upward by one
+on the preceding build, before these resource optimizations. The optimized
+build has passed simulation and timing analysis but has not been programmed
+or checked on the physical board. The captured picture was shifted upward by one
 line; the RTL regression checks the intended y=16-463 placement independently
 of the external conversion/capture chain.

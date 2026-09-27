@@ -48,6 +48,13 @@ class CaptureReader(dut: Module, port: CapturePort, checkMixer: Boolean,
         val bits = packed & ((BigInt(1) << 167) - 1); packed >>= 167
         val timestamp = bits >> 103
         val cpu = (bits >> 39) & ((BigInt(1) << 64) - 1)
+        if (checkMixer) {
+          val v = levels(bits >> 16)
+          val expected = AudioTables.pulse(v(0) + v(1)) +
+            AudioTables.tnd(AudioTables.tndIndex(v(2), v(3), v(4)))
+          assert((bits & 65535).toInt == expected, s"DAC trace mixer at $timestamp")
+          assert(timestamp == cpu * 12, s"DAC event timestamp shifted at $timestamp")
+        }
         dac((Seq(timestamp.toString, cpu.toString) ++ levels(bits >> 16).map(_.toString) :+
           (bits & 65535).toString).mkString(","))
         dacRead += 1
@@ -136,6 +143,11 @@ object AudioRendering extends PeekPokeAPI {
         dut.io.bus.write.poke(false); dut.io.bus.read.poke(false)
       }
       reader.runTo(end)
+      // A DAC event is captured two clocks after its CPU edge: one for the
+      // mixer ROM, one for the recorder. Drain through that latency so events
+      // at or before end are included; later DAC events are not captured yet.
+      // The next PCM deadline is hundreds of clocks away, preserving count.
+      reader.runTo(end + 2)
       assert(reader.samples.size == count)
       val pcm = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
       reader.samples.foreach(pcm.putShort)

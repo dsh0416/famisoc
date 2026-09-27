@@ -94,8 +94,8 @@ Windows 可直接执行 `mise run check`；运行 RTL 仿真时，在同一仓�
 [Simulator 窗口](docs/simulator-video.md) 支持选择/拖入 ROM，并持续执行 CPU/APU/PPU、逐帧显示和流式播放，
 无需另行加载 WAV；PPU 合成的背景与精灵会显示在窗口中。`--video-test` 仅用于单独验证显示。
 详细寄存器接口、Triangle 阶梯行为、PCM 滤波及 trace 回放格式见 [APU 文档](docs/apu.md)。
-PCM 使用同步系数 ROM 和循环历史 RAM。生成的 `filelist.f` 包含 ROM 初始化开关；
-综合时需同时保留 `generated/rom/pcm-fir.hex`，移动仓库或切换操作系统后重新生成 RTL。
+PCM 使用同步分 bank 系数 ROM 和循环历史 RAM，非线性混音器也采用同步查表。
+音频 ROM 的精确常量直接嵌入生成的 RTL，`filelist.f` 包含全部模块，无需额外初始化文件。
 
 原生构建先运行 `mise run native:prepare`；Windows 需要 Visual Studio C++ 工作负载和 Windows SDK。
 按 **F1** 可打开独立 CPU/PPU 寄存器与 VRAM 窗口，查看图案表、名称表和调色板。

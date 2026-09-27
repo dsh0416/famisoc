@@ -54,7 +54,7 @@ run = "sbt \"Sim/testOnly famisoc.sim.TimingSpec\""
 
 [tasks."sim:apu"]
 description = "Run Scala APU/PCM RTL tests and render WAV/CSV (Verilator, C++ compiler, make)"
-run = "sbt \"Sim/testOnly famisoc.sim.ApuCoreSpec famisoc.sim.PcmSpec famisoc.sim.AudioSpec\""
+run = "sbt \"Sim/testOnly famisoc.sim.ApuCoreSpec famisoc.sim.FirCoefficientsSpec famisoc.sim.AudioEquivalenceSpec famisoc.sim.PcmSpec famisoc.sim.AudioSpec\""
 
 [tasks.sim]
 description = "Run timing, CPU bus, SoC and APU/PCM RTL verification"

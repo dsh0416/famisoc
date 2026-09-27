@@ -1,0 +1,178 @@
+{
+  "date": "2026-09-27",
+  "commit": "f7431c15c5fbfd3aa6ee8443ef230249656c743d",
+  "device": "EP4CE10F17C8",
+  "quartus": "25.1std.0 Build 1129 Lite",
+  "source": "Baseline and isolated generated-RTL probes followed by production Chisel implementation and full RTL regeneration; no hardware programming",
+  "limits": {
+    "pll": 2,
+    "m9k": 46,
+    "le": 10320,
+    "dsp9": 46
+  },
+  "measurements": [
+    {
+      "case": "baseline",
+      "le": 9286,
+      "registers": 2757,
+      "m9k": 39,
+      "memory_bits": 282112,
+      "dsp9": 20,
+      "min_setup_ns": 1.648,
+      "min_hold_ns": 0.14,
+      "fit_report": "build/ax4010/resource-audit/baseline/output_files/famisoc_ax4010.fit.rpt",
+      "fit_report_sha256": "3c3f669c2cb0106f6dad70a4752a7678e1b0f1849e2b4910acba625eec20e559",
+      "sta_report_sha256": "332e7fcc03808818f87ff5defeb99f75303c08eb3e8c5418398fca5b925fc3e3"
+    },
+    {
+      "case": "fir17",
+      "le": 9294,
+      "registers": 2757,
+      "m9k": 36,
+      "memory_bits": 257536,
+      "dsp9": 20,
+      "min_setup_ns": 1.648,
+      "min_hold_ns": 0.14,
+      "fit_report": "build/ax4010/resource-audit/fir17/output_files/famisoc_ax4010.fit.rpt",
+      "fit_report_sha256": "3d5af9ec91bc775df3effac2fd557c29c7dd4acf06132d8e5b1817885c513121",
+      "sta_report_sha256": "33df14dc2d5e66a6e62ed12be2bb54014a64e38f571f41f73a45be7a567e2923"
+    },
+    {
+      "case": "fir_banked",
+      "le": 9378,
+      "registers": 2760,
+      "m9k": 33,
+      "memory_bits": 217600,
+      "dsp9": 20,
+      "min_setup_ns": 1.648,
+      "min_hold_ns": 0.119,
+      "fit_report": "build/ax4010/resource-audit/fir-banked/output_files/famisoc_ax4010.fit.rpt",
+      "fit_report_sha256": "4d9157c6e1087c7d3a306b688ccc62ded149a6167d566aea2850c30a15bdcfb6",
+      "sta_report_sha256": "ed8f5702f53a2abfe75a62c3c2d44136dac57a9206d39bd89bfc1175a4724356"
+    },
+    {
+      "case": "ppu_age",
+      "le": 9170,
+      "registers": 2673,
+      "m9k": 39,
+      "memory_bits": 282112,
+      "dsp9": 20,
+      "min_setup_ns": 1.648,
+      "min_hold_ns": 0.141,
+      "fit_report": "build/ax4010/resource-audit/ppu-age/output_files/famisoc_ax4010.fit.rpt",
+      "fit_report_sha256": "aceb371e58eeb2d332a0cb04a9a73f00a456de0cca6a20d4ed9db6a425b5eb7e",
+      "sta_report_sha256": "c2b4cb6725cbb59bc7ac34cfd44eb291c6ede038a4bd02a6ca7fd1b898cbb629"
+    },
+    {
+      "case": "mixer_rom",
+      "le": 8305,
+      "registers": 2757,
+      "m9k": 42,
+      "memory_bits": 298944,
+      "dsp9": 20,
+      "min_setup_ns": 1.648,
+      "min_hold_ns": 0.145,
+      "fit_report": "build/ax4010/resource-audit/mixer-rom/output_files/famisoc_ax4010.fit.rpt",
+      "fit_report_sha256": "c9b031e6e58cab98b4b01282e5588b1f3bd6bf0133670a4398bf2b9b7bb60341",
+      "sta_report_sha256": "f7ec4db3a69cd6cab20629d61ca56cc8fb2ae58ea7d99275ac970a214efe3f11"
+    },
+    {
+      "case": "mixer_logic_pulse",
+      "le": 8351,
+      "registers": 2771,
+      "m9k": 41,
+      "memory_bits": 298496,
+      "dsp9": 20,
+      "min_setup_ns": 1.648,
+      "min_hold_ns": 0.14,
+      "fit_report": "build/ax4010/resource-audit/mixer-rom-logic-pulse/output_files/famisoc_ax4010.fit.rpt",
+      "fit_report_sha256": "9b33942f2189e5211a05f48c416d1554090b2fae8dec446b46be66aac5cff77f",
+      "sta_report_sha256": "3e793521d2370048f8cede0ac902b2eae4826fd41e79f5920def1cc3adeb7675"
+    },
+    {
+      "case": "combined",
+      "le": 8270,
+      "registers": 2690,
+      "m9k": 35,
+      "memory_bits": 233984,
+      "dsp9": 20,
+      "min_setup_ns": 1.648,
+      "min_hold_ns": 0.142,
+      "fit_report": "build/ax4010/resource-audit/combined/output_files/famisoc_ax4010.fit.rpt",
+      "fit_report_sha256": "9fe5f7ba9850d8c71d215e763ab9d4a9d666a3287f42f6ad14f903de1afb0e4b",
+      "sta_report_sha256": "9c39de40c3f1fe3102fd3140d36e5ad9cfb0a8fc48ae6f21979f5ed658babd4e"
+    },
+    {
+      "case": "production",
+      "le": 8328,
+      "registers": 2691,
+      "m9k": 35,
+      "memory_bits": 233984,
+      "dsp9": 20,
+      "pll": 2,
+      "labs_used": 598,
+      "min_setup_ns": 1.648,
+      "min_hold_ns": 0.152,
+      "tns_ns": 0,
+      "unconstrained_setup_hold_paths": 0,
+      "fit_report": "build/ax4010/resource-audit/production/output_files/famisoc_ax4010.fit.rpt",
+      "fit_report_sha256": "db1cf48cc4d5ce371a8ee818cbc460622e888a4bdf6b6d5bc3c8fdefe78f31ba",
+      "sta_report_sha256": "7f3d69bb70fd740929f1fbaceb9d53292e24394120d6bdf698ab1137d738dac1",
+      "sof_sha256": "bdbcee858b1ea1d723bd09a742e38afd7beebe1266344280f94cd356bd893854"
+    }
+  ],
+  "production_source_sha256": {
+    "src/main/scala/famisoc/apu/Audio.scala": "5e54865914720cf0e17ca2ff8ce00c56b9ab728dcf72ac3ddd98ef15b0709a01",
+    "src/main/scala/famisoc/apu/ApuSynth.scala": "69fc3bb39eb5fc7f0efdf6e70939308041575d15b760d169764526de4e2558f1",
+    "src/main/scala/famisoc/apu/FirCoefficients.scala": "ad41dce1417e27ced724ba67f27760607664ad83ae0be50a27756dec0583b1c1",
+    "src/main/scala/famisoc/apu/MixerRom.scala": "214b98601e21e19d056f9cd07dce40392e4b8d87097eb9fe441d0c9e14a3c1ba",
+    "src/main/scala/famisoc/ppu/PpuCore.scala": "ffbbde2f18c903069ca9b962dfff24f2ce61844d3ad0860f24e30e5b38f80fee",
+    "fpga/boards/alinx-ax4010/famisoc_ax4010.qsf": "3b48af4fbb7b4dc3f7063d4c3aaa726baa13f070a2a0a17b384e55f3b24fede2"
+  },
+  "validation": {
+    "static_tests": {
+      "passed": 6,
+      "log": "build/ax4010/resource-audit/implementation-verified.log"
+    },
+    "fir_mixer_pcm_audio_soc": {
+      "passed": 7,
+      "log": "build/ax4010/resource-audit/implementation-verified.log"
+    },
+    "ppu": {
+      "note": "PPU passed; initial FIR-dependent compilation failures elsewhere in this log were fixed and rerun in implementation-verified.log",
+      "log": "build/ax4010/resource-audit/implementation-sim.log",
+      "passed": 6
+    },
+    "scripts": {
+      "passed": 12,
+      "log": "build/ax4010/resource-audit/implementation-scripts.log"
+    },
+    "boot": {
+      "log": "build/ax4010/resource-audit/implementation-boot.log",
+      "frames": 8,
+      "pixels": 491520,
+      "passed": true
+    },
+    "native": {
+      "passed": true,
+      "log": "build/ax4010/resource-audit/implementation-native-test.log"
+    },
+    "accuracycoin": {
+      "passed": 5,
+      "report": "generated/accuracycoin-resource-optimization/report.json",
+      "pages": [
+        17
+      ]
+    },
+    "quartus": {
+      "passed": true,
+      "log": "build/ax4010/resource-audit/production-quartus.log"
+    },
+    "hardware_programmed": false,
+    "audio_export_final": {
+      "passed": 2,
+      "completed": "2026-09-28T00:00:43+08:00",
+      "log": "build/ax4010/resource-audit/implementation-audio-tail.log"
+    }
+  }
+}
