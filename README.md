@@ -3,14 +3,15 @@
 使用 Scala / Chisel 实现 clock-accurate Famicom FPGA SoC 的试验项目。
 首个目标是 NTSC Ricoh 2A03（CPU + APU）与 2C02（PPU）的周期行为。
 
-目前已实现独立 NTSC APU：Pulse 1/2、Triangle、Noise、frame counter、状态/IRQ，
-以及 `$4011` DAC 电平。Chisel 内完成非线性混音、抗混叠重采样和 48 kHz / 16-bit 单声道 PCM 输出。
+目前已实现独立 NTSC APU：Pulse 1/2、Triangle、Noise、DMC、frame counter 和状态/IRQ。
+Chisel 内完成非线性混音、抗混叠重采样和 48 kHz / 16-bit 单声道 PCM 输出。
 可用带周期时间戳的寄存器访问驱动，无需 CPU 指令执行。
-`FamiSoC` 已集成逐周期 2A03 CPU、ALU、OAM DMA 仲裁、CPU 地址总线、
+`FamiSoC` 已集成逐周期 2A03 CPU、ALU、OAM/DMC DMA 仲裁、CPU 地址总线、
 2 KiB 同步 RAM/镜像和完整 APU 音频链路；`FamiConsole` 再集成 PPU 寄存器、背景/精灵逐 dot 渲染与原生像素输出。
 CPU 实现见 [CPU 文档](docs/cpu.md)，总线接口见 [总线文档](docs/bus.md)。
 总线在每个 CPU 周期中段锁存请求，为 Block RAM 同步读取留出时间，周期末完成访问。
-**DMC 播放/DMA、手柄和通用 mapper 尚未实现，仍不能完整运行游戏。**
+CPU 包含非官方指令，原生模拟器支持两个标准手柄的串行接口；板级手柄接线和更多 mapper 仍待实现。
+准确性验证范围见 [AccuracyCoin 测试](docs/accuracycoin.md)，不代表所有游戏或实板均已验证。
 
 ## 工具链
 
@@ -98,6 +99,9 @@ PCM 使用同步系数 ROM 和循环历史 RAM。生成的 `filelist.f` 包含 R
 原生构建先运行 `mise run native:prepare`；Windows 需要 Visual Studio C++ 工作负载和 Windows SDK。
 按 **F1** 可打开独立 CPU/PPU 寄存器与 VRAM 窗口，查看图案表、名称表和调色板。
 回归与基准入口为 `native:test`、`native:reference`、`native:compare`、`native:bench`。详见 [原生 simulator](docs/simulator-video.md)。
+
+可用 `mise run accuracycoin:test` 对原生 RTL 模拟器运行固定版本的 AccuracyCoin，
+自动保存逐页判定、错误码与截图。使用方法及测试范围见 [AccuracyCoin 准确性测试](docs/accuracycoin.md)。
 
 ## 目录
 

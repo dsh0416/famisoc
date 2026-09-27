@@ -20,9 +20,11 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/CpuDec
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/CpuAlu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/Cpu6502.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/OamDma.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/CpuDma.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/memory_2048x8.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/CpuRam.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/CpuBus.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/Dmc.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/FrameCounter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/LengthCounter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/console/Envelope.sv

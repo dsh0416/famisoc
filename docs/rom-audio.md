@@ -53,7 +53,7 @@ WSLg 音频需可用的 PulseAudio 服务；无声卡的 CI 使用 `--no-play`�
   奇数帧跳点、寄存器竞态或真实画面，不能证明完整游戏兼容性。
 - 手柄固定为无按键；不会暗中按 Start、跳转游戏音频例程或直接伪造 APU 写入。
   ROM 在标题等待时可以合法静音。遇到静音先看 trace，不应靠测试音冒充游戏音乐。
-- 现有 CPU 非官方指令、DMC 播放/DMA 的限制仍然适用。
+- CPU 非官方指令及 DMC 播放/DMA 使用共享 RTL 实现；准确性证据见 [AccuracyCoin](accuracycoin.md)。
 - 后续为严格主时钟 harness 换入真实 PPU；继续保留无窗口回归。
 
 ## 回归

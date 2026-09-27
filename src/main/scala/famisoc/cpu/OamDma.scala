@@ -14,8 +14,10 @@ class OamDma extends Module {
     val page = Input(UInt(8.W))
     val cpuCycleOdd = Input(Bool())
     val haltAddress = Input(UInt(16.W))
+    val haltWrite = Input(Bool())
     val bus = Flipped(new CpuPort)
     val active = Output(Bool())
+    val readCycle = Output(Bool())
   })
 
   val Seq(idle, halt, align, read, write) = chisel3.util.Enum(5)
@@ -23,25 +25,24 @@ class OamDma extends Module {
   val sourcePage = RegInit(0.U(8.W))
   val index = RegInit(0.U(8.W))
   val data = RegInit(0.U(8.W))
-  val needsAlign = RegInit(false.B)
 
-  io.active := state =/= idle
-  io.bus.valid := state =/= idle
+  io.active := state =/= idle && !(state === halt && io.haltWrite)
+  io.bus.valid := io.active
   io.bus.write := state === write
+  io.readCycle := state === read
   io.bus.address := Mux(state === write, "h2004".U,
     Mux(state === halt || state === align, io.haltAddress, Cat(sourcePage, index)))
   io.bus.writeData := data
 
-  when(io.start && state === idle) {
+  when(io.start && (state === idle || state === halt)) {
     sourcePage := io.page
     index := 0.U
-    needsAlign := io.cpuCycleOdd
     state := halt
   }
 
   when(io.bus.accept && state =/= idle) {
     switch(state) {
-      is(halt) { state := Mux(needsAlign, align, read) }
+      is(halt) { when(!io.haltWrite) { state := Mux(io.cpuCycleOdd, read, align) } }
       is(align) { state := read }
       is(read) { data := io.bus.readData; state := write }
       is(write) {

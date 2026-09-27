@@ -15,10 +15,12 @@ class ApuAudio extends Module {
     val mixed = Output(UInt(16.W))
     val pcmValid = Output(Bool())
     val pcm = Output(SInt(16.W))
+    val dma = new DmcMemoryPort
   })
   val core = Module(new ApuCore)
   core.io.cpuEnable := io.cpuEnable
   core.io.bus <> io.bus
+  io.dma <> core.io.dma
   io.debug := core.io.debug
   io.irq := core.io.irq
   val mixer = Module(new NonlinearMixer)
@@ -45,12 +47,14 @@ class ApuSynth extends Module {
     val mixed = Output(UInt(16.W))
     val pcmValid = Output(Bool())
     val pcm = Output(SInt(16.W))
+    val dma = new DmcMemoryPort
   })
   val timing = Module(new famisoc.NtscTiming)
   val audio = Module(new ApuAudio)
   io.cpuEnable := timing.io.cpuEnable
   audio.io.cpuEnable := io.cpuEnable
   audio.io.bus <> io.bus
+  io.dma <> audio.io.dma
   io.irq := audio.io.irq
   io.debug := audio.io.debug
   io.mixed := audio.io.mixed

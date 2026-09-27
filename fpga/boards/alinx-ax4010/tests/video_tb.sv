@@ -233,15 +233,20 @@ module video_tb #(parameter integer CORE_HALF_PS=23280);
       end
       if(tick) begin
         expected_rgb=0;
-        if(shown && hh>=64 && hh<576 && vv<480)
-          expected_rgb=to_rgb(expected[page][(vv/2)*256+(hh-64)/2]);
+        if(hh>=64 && hh<576 && vv<480) begin
+          if(dut.direct_pattern)
+            expected_rgb=to_rgb({3'b0,((hh==64 || hh==575 || vv==0 || vv==479) ?
+              6'h30 : {2'(vv>>7),4'((hh-64)>>5)})});
+          else if(shown)
+            expected_rgb=to_rgb(expected[page][(vv/2)*256+(hh-64)/2]);
+        end
         #1;
         assert(hs==!(hh>=656 && hh<752)) else $fatal(1,"HS timing");
         assert(vs==!(vv>=490 && vv<492)) else $fatal(1,"VS timing");
         assert({r,g,b}==expected_rgb) else
           $fatal(1,"RGB mismatch x=%0d y=%0d actual=%h expected=%h",hh,vv,{r,g,b},expected_rgb);
         assert(!fault) else $fatal(1,"Video fault");
-        if(shown && hh>=64 && hh<576 && vv<480) checked_pixels++;
+        if((shown || dut.direct_pattern) && hh>=64 && hh<576 && vv<480) checked_pixels++;
         if(shown && hh==799 && vv==479) begin
           checked_frames++;
           $display("frame %0d checked, swaps=%0d, pixels=%0d",checked_frames,swaps,checked_pixels);

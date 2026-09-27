@@ -153,6 +153,19 @@ run = "python scripts/native.py bench"
 description = "Benchmark the installed model without rebuilding"
 run = "python scripts/native.py bench"
 
+[tasks."accuracycoin:fetch"]
+description = "Download checksum-pinned AccuracyCoin ROM, source and license"
+run = "python scripts/accuracycoin.py --fetch-only"
+
+[tasks."accuracycoin:test"]
+description = "Record AccuracyCoin accuracy results and screenshots using the native RTL model"
+depends = ["native:build:base"]
+run = "python scripts/accuracycoin.py"
+
+[tasks."accuracycoin:existing"]
+description = "Run AccuracyCoin against the existing native model without rebuilding"
+run = "python scripts/accuracycoin.py"
+
 [tasks."native:audio"]
 alias = "audio:device"
 description = "SDL3 audio device smoke"

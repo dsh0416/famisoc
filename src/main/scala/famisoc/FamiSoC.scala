@@ -14,12 +14,14 @@ class BusSoC extends Module {
     val oamDmaWrite = Output(Bool()); val oamDmaPage = Output(UInt(8.W)); val openBus = Output(UInt(8.W))
     val irq = Output(Bool()); val debug = Output(new ApuDebug)
     val mixed = Output(UInt(16.W)); val pcmValid = Output(Bool()); val pcm = Output(SInt(16.W))
+    val dma = new DmcMemoryPort
   })
   val timing = Module(new NtscTiming); val bus = Module(new CpuBus); val audio = Module(new ApuAudio)
   io.cpuEnable := timing.io.cpuEnable; io.ppuEnable := timing.io.ppuEnable; io.apuEnable := timing.io.apuEnable
   bus.io.cpuEnable := timing.io.cpuEnable; bus.io.cpuPrepare := timing.io.cpuPrepare; bus.io.cpu <> io.cpu
   bus.io.ppu <> io.ppu; bus.io.controllers <> io.controllers; bus.io.cartridge <> io.cartridge
   bus.io.apu <> audio.io.bus; audio.io.cpuEnable := timing.io.apuEnable
+  io.dma <> audio.io.dma
   io.oamDmaWrite := bus.io.oamDmaWrite; io.oamDmaPage := bus.io.oamDmaPage; io.openBus := bus.io.openBus
   io.irq := audio.io.irq; io.debug := audio.io.debug; io.mixed := audio.io.mixed
   io.pcmValid := audio.io.pcmValid; io.pcm := audio.io.pcm
@@ -40,29 +42,21 @@ class FamiSoC extends Module {
 
   val timing = Module(new NtscTiming)
   val cpu = Module(new Cpu6502)
-  val dma = Module(new OamDma)
-  val bus = Module(new CpuBus)
+  val dma = Module(new CpuDma)
+  val bus = Module(new CpuBus(dmaDecoder = true))
   val audio = Module(new ApuAudio)
   val cycleOdd = RegInit(false.B)
   when(timing.io.cpuEnable) { cycleOdd := !cycleOdd }
 
   bus.io.cpuEnable := timing.io.cpuEnable
   bus.io.cpuPrepare := timing.io.cpuPrepare
-  val dmaOwnsBus = dma.io.active
-  bus.io.cpu.valid := Mux(dmaOwnsBus, dma.io.bus.valid, cpu.io.bus.valid)
-  bus.io.cpu.write := Mux(dmaOwnsBus, dma.io.bus.write, cpu.io.bus.write)
-  bus.io.cpu.address := Mux(dmaOwnsBus, dma.io.bus.address, cpu.io.bus.address)
-  bus.io.cpu.writeData := Mux(dmaOwnsBus, dma.io.bus.writeData, cpu.io.bus.writeData)
-  cpu.io.bus.readData := bus.io.cpu.readData
-  cpu.io.bus.prepare := bus.io.cpu.prepare && !dmaOwnsBus
-  cpu.io.bus.accept := bus.io.cpu.accept && !dmaOwnsBus
-  dma.io.bus.readData := bus.io.cpu.readData
-  dma.io.bus.prepare := bus.io.cpu.prepare && dmaOwnsBus
-  dma.io.bus.accept := bus.io.cpu.accept && dmaOwnsBus
-  dma.io.start := bus.io.oamDmaWrite
-  dma.io.page := bus.io.oamDmaPage
-  dma.io.cpuCycleOdd := cycleOdd
-  dma.io.haltAddress := cpu.io.bus.address
+  dma.io.cpu <> cpu.io.bus; bus.io.cpu <> dma.io.bus
+  cpu.io.dmaHalt := dma.io.active
+  bus.io.rawCpuAddress.get := cpu.io.bus.address
+  dma.io.oamReadData := bus.io.dmaReadData
+  dma.io.dmc <> audio.io.dma
+  dma.io.cpuEnable := timing.io.cpuEnable; dma.io.putCycle := cycleOdd
+  dma.io.oamStart := bus.io.oamDmaWrite; dma.io.oamPage := bus.io.oamDmaPage
 
   cpu.io.irq := audio.io.irq; cpu.io.nmi := io.nmi
   bus.io.apu <> audio.io.bus

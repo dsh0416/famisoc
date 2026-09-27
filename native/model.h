@@ -47,6 +47,8 @@ API int fami_set_buttons(FamiModel*, uint8_t pad1, uint8_t pad2);
 API int fami_run(FamiModel*, uint32_t dots, uint16_t* pixels, FamiBatch*);
 /* Same worker as fami_run, no clocks or bus side effects. Caller owns snapshot. */
 API int fami_snapshot(FamiModel*, FamiSnapshot*);
+/* Read the 2 KiB CPU RAM without executing bus transactions or clocks. */
+API int fami_cpu_ram(FamiModel*, uint8_t* bytes, uint32_t size);
 API int fami_choose_rom(char* utf8, uint32_t capacity);
 /* UTF-8 path; packed RGBA8, top left origin; no menu in this image. */
 API int fami_png(const char* path, const uint8_t* rgba, uint32_t width, uint32_t height);

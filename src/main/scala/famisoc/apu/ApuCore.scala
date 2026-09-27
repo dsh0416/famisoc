@@ -38,15 +38,19 @@ class ApuCore extends Module {
     val bus = new ApuBus
     val irq = Output(Bool())
     val debug = Output(new ApuDebug)
+    val dma = new DmcMemoryPort
   })
   val phase = RegInit(false.B)
   val enables = RegInit(0.U(4.W))
-  val dmc = RegInit(0.U(7.W))
+  val dmc = Module(new Dmc)
+  dmc.io.cpuEnable := io.cpuEnable; dmc.io.putCycle := phase
+  dmc.io.bus.address := io.bus.address; dmc.io.bus.writeData := io.bus.writeData
+  dmc.io.bus.write := io.bus.write; dmc.io.bus.read := false.B
+  io.dma <> dmc.io.memory
   val statusWrite = io.bus.write && io.bus.address === "h4015".U
   when(io.cpuEnable) {
     phase := !phase
     when(statusWrite) { enables := io.bus.writeData(3, 0) }
-    when(io.bus.write && io.bus.address === "h4011".U) { dmc := io.bus.writeData(6, 0) }
   }
   val frame = Module(new FrameCounter)
   frame.io.cpuEnable := io.cpuEnable
@@ -72,16 +76,16 @@ class ApuCore extends Module {
     channel.data := io.bus.writeData
     io.debug.lengths(i) := channel.length
   }
-  io.bus.readData := Cat(0.U(1.W), frame.io.irq, 0.U(2.W),
+  io.bus.readData := Cat(dmc.io.irq, frame.io.status, 0.U(1.W), dmc.io.active,
     noise.io.length =/= 0.U, triangle.io.length =/= 0.U,
     pulse2.io.length =/= 0.U, pulse1.io.length =/= 0.U)
   io.bus.readMask := Mux(io.bus.read && io.bus.address === "h4015".U, "hdf".U, 0.U)
-  io.irq := frame.io.irq
+  io.irq := frame.io.irq || dmc.io.irq
   io.debug.pulse1 := pulse1.io.dac
   io.debug.pulse2 := pulse2.io.dac
   io.debug.triangle := triangle.io.dac
   io.debug.noise := noise.io.dac
-  io.debug.dmc := dmc
+  io.debug.dmc := dmc.io.level
   io.debug.pulsePhases := VecInit(pulse1.io.phase, pulse2.io.phase)
   io.debug.pulsePeriods := VecInit(pulse1.io.period, pulse2.io.period)
   io.debug.envelopes := VecInit(pulse1.io.envelope, pulse2.io.envelope, noise.io.envelope)

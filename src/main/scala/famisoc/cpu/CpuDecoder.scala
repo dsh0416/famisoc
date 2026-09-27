@@ -10,18 +10,17 @@ object CpuInstructionKind {
   val KPush = 12.U(4.W); val KPull = 13.U(4.W); val KJam = 14.U(4.W)
 }
 
-/** Combinational decode ROM. Entries preserve the two-cycle NOP fallback and
-  * the twelve KIL opcodes; no extra CPU cycle or bus transaction is introduced. */
+/** NMOS 6502 decode, including the undocumented instruction families. */
 class CpuDecoder extends Module {
   val io = IO(new Bundle {
     val code = Input(UInt(8.W))
     val kind = Output(UInt(4.W))
-    val operation = Output(UInt(5.W))
+    val operation = Output(UInt(6.W))
     val mode = Output(UInt(4.W))
   })
   import CpuInstructionKind._
   def entry(kind: UInt, operation: UInt = CpuOperation.Nop, mode: UInt = AddressMode.Imp): BigInt =
-    (kind.litValue << 9) | (operation.litValue << 4) | mode.litValue
+    (kind.litValue << 10) | (operation.litValue << 4) | mode.litValue
   val entries = Array.fill(256)(entry(KImplied))
   // cc=01 ALU group.
   val group1Ops = Seq(CpuOperation.Ora, CpuOperation.And, CpuOperation.Eor, CpuOperation.Adc,
@@ -68,9 +67,37 @@ class CpuDecoder extends Module {
   for (c <- Seq(0x68, 0x28)) entries(c) = entry(KPull)
   for (c <- Seq(0x02,0x12,0x22,0x32,0x42,0x52,0x62,0x72,0x92,0xb2,0xd2,0xf2)) entries(c) = entry(KJam)
 
+  val compoundModes = Seq(0x03 -> AddressMode.IndX, 0x07 -> AddressMode.Zp,
+    0x0f -> AddressMode.Abs, 0x13 -> AddressMode.IndY, 0x17 -> AddressMode.ZpX,
+    0x1b -> AddressMode.AbsY, 0x1f -> AddressMode.AbsX)
+  for ((base, op) <- Seq(0x00 -> CpuOperation.Slo, 0x20 -> CpuOperation.Rla,
+    0x40 -> CpuOperation.Sre, 0x60 -> CpuOperation.Rra, 0xc0 -> CpuOperation.Dcp, 0xe0 -> CpuOperation.Isc);
+    (offset, addressMode) <- compoundModes) entries(base + offset) = entry(KRmw, op, addressMode)
+  for ((code, addressMode) <- Seq(0x83 -> AddressMode.IndX, 0x87 -> AddressMode.Zp,
+    0x8f -> AddressMode.Abs, 0x97 -> AddressMode.ZpY)) entries(code) = entry(KStore, CpuOperation.Sax, addressMode)
+  for ((code, addressMode) <- Seq(0xa3 -> AddressMode.IndX, 0xa7 -> AddressMode.Zp,
+    0xaf -> AddressMode.Abs, 0xb3 -> AddressMode.IndY, 0xb7 -> AddressMode.ZpY,
+    0xbf -> AddressMode.AbsY)) entries(code) = entry(KRead, CpuOperation.Lax, addressMode)
+  for ((code, op) <- Seq(0x0b -> CpuOperation.Anc, 0x2b -> CpuOperation.Anc,
+    0x4b -> CpuOperation.Alr, 0x6b -> CpuOperation.Arr, 0x8b -> CpuOperation.Xaa,
+    0xab -> CpuOperation.Lxa, 0xcb -> CpuOperation.Axs, 0xeb -> CpuOperation.Sbc))
+    entries(code) = entry(KRead, op, AddressMode.Imm)
+  for ((code, op, addressMode) <- Seq((0x93, CpuOperation.Ahx, AddressMode.IndY),
+    (0x9f, CpuOperation.Ahx, AddressMode.AbsY), (0x9b, CpuOperation.Tas, AddressMode.AbsY),
+    (0x9c, CpuOperation.Shy, AddressMode.AbsX), (0x9e, CpuOperation.Shx, AddressMode.AbsY)))
+    entries(code) = entry(KStore, op, addressMode)
+  entries(0xbb) = entry(KRead, CpuOperation.Las, AddressMode.AbsY)
+  for ((codes, addressMode) <- Seq(
+    Seq(0x80, 0x82, 0x89, 0xc2, 0xe2) -> AddressMode.Imm,
+    Seq(0x04, 0x44, 0x64) -> AddressMode.Zp,
+    Seq(0x14, 0x34, 0x54, 0x74, 0xd4, 0xf4) -> AddressMode.ZpX,
+    Seq(0x0c) -> AddressMode.Abs,
+    Seq(0x1c, 0x3c, 0x5c, 0x7c, 0xdc, 0xfc) -> AddressMode.AbsX);
+    code <- codes) entries(code) = entry(KRead, CpuOperation.Nop, addressMode)
+
   // One packed lookup shares the address selection across all decode fields.
   val decoded = VecInit(entries.toSeq.map(_.U(16.W)))(io.code)
-  io.kind := decoded(12, 9)
-  io.operation := decoded(8, 4)
+  io.kind := decoded(13, 10)
+  io.operation := decoded(9, 4)
   io.mode := decoded(3, 0)
 }

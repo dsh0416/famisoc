@@ -77,6 +77,9 @@ module ax4010_video (
   reg [7:0] cached_line0, cached_line1;
   reg [1:0] cache_valid;
   reg underrun;
+  // Keep bring-up output independent of the core/FIFO/SDRAM path.  This is
+  // also a two-flop crossing for the human-speed KEY1 diagnostic switch.
+  reg [1:0] diagnostic_sync;
   (* altera_attribute = "-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *) reg [1:0] overflow_sync;
   wire transaction_ready, transaction_done, read_valid;
   wire [8:0] read_data;
@@ -110,6 +113,12 @@ module ax4010_video (
                                   (cache_valid[0] && cached_line0 == v[8:1]);
   wire [15:0] rgb;
   ax4010_palette palette (.pixel(scan_pixel), .rgb(rgb));
+  wire [9:0] active_h = h - 10'd64;
+  wire direct_border = h == 64 || h == 575 || v == 0 || v == 479;
+  wire [5:0] direct_color = direct_border ? 6'h30 : {v[8:7],active_h[8:5]};
+  wire [15:0] direct_rgb;
+  ax4010_palette direct_palette (.pixel({3'b0,direct_color}), .rgb(direct_rgb));
+  wire direct_pattern = diagnostic_sync[1] || !frame_available;
   assign video_fault = overflow_sync[1] || underrun;
 
   always @(posedge clock) begin
@@ -123,9 +132,11 @@ module ax4010_video (
       read_index <= 0; cache_valid <= 0; cached_line0 <= 0; cached_line1 <= 0;
       vga_r <= 0; vga_g <= 0; vga_b <= 0; vga_hs <= 1; vga_vs <= 1;
       overflow_sync <= 0; underrun <= 0;
+      diagnostic_sync <= 0;
     end else begin
       pixel_tick <= !pixel_tick;
       overflow_sync <= {overflow_sync[0],overflow};
+      diagnostic_sync <= {diagnostic_sync[0],diagnostic_mode};
       if (fifo_take && fifo_empty) underrun <= 1;
       if (memory_ready && !capture_started) begin
         capture_request <= !capture_request;
@@ -159,8 +170,12 @@ module ax4010_video (
         vga_hs <= !(h >= 656 && h < 752);
         vga_vs <= !(v >= 490 && v < 492);
         vga_r <= 0; vga_g <= 0; vga_b <= 0;
-        if (h >= 64 && h < 576 && v < 480 && frame_available && cache_hit) begin
-          vga_r <= rgb[15:11]; vga_g <= rgb[10:5]; vga_b <= rgb[4:0];
+        if (h >= 64 && h < 576 && v < 480) begin
+          if (direct_pattern) begin
+            vga_r <= direct_rgb[15:11]; vga_g <= direct_rgb[10:5]; vga_b <= direct_rgb[4:0];
+          end else if (cache_hit) begin
+            vga_r <= rgb[15:11]; vga_g <= rgb[10:5]; vga_b <= rgb[4:0];
+          end
         end
         if (h == 64 && v < 480 && frame_available && !cache_hit) underrun <= 1;
         // No reads are in flight when a completed frame is published here.

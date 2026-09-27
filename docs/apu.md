@@ -3,17 +3,17 @@
 ## 范围与时钟契约
 
 `ApuCore` 实现两个 Pulse、Triangle、Noise、包络/长度/线性计数器、sweep、
-4/5-step frame counter、frame IRQ 和 `$4011` 的 7-bit DMC DAC。
-DMC 的采样读取、播放、DMA 与 DMC IRQ 尚未实现；`$4015` 的对应状态位读为零。
-`$4010/$4012/$4013` 暂时无作用。
+4/5-step frame counter、frame IRQ，以及 DMC 的采样缓冲、移位播放、7-bit DAC、循环和 IRQ。
+DMC 通过 `io.dma` 请求内存数据，由 `CpuDma` 与 OAM DMA 统一仲裁。
+独立 APU 使用者需要接入该内存接口；纯寄存器回放可将 accept 保持为 false。
 
 `ApuSynth` 是独立音频顶层，输入时钟为 `236250000/11 Hz`，内部分频 12 得到 CPU enable。
 所有硬件仍使用这个主时钟，没有生成派生逻辑时钟。`FamiSoC` 已通过 CPU 总线接入
-共享的 `ApuAudio`，并由公共 `NtscTiming` 提供 enable；还未连接指令执行或 PPU。
+共享的 `ApuAudio`，并由公共 `NtscTiming` 提供 enable；`FamiConsole` 进一步接入 PPU。
 独立回放入口保持兼容，总线集成见 [总线文档](bus.md)。
 
 `ApuCore` 的 `cpuEnable` 也可外部驱动；单元仿真把它保持为 1 来加速。
-将来 CPU 因 DMA 等原因停顿时，APU 的 enable 必须继续运行。
+CPU 因 DMA 等原因停顿时，APU 的 enable 继续运行。
 `Pcm48k` 要求每 12 个主时钟有一次 CPU enable，不能使用这种加速方法。
 
 复位是高有效同步冷复位：清空寄存器与计数器、Noise LFSR 初始化为 1，Triangle 相位初始化为 0
@@ -28,9 +28,9 @@ DMC 的采样读取、播放、DMA 与 DMC IRQ 尚未实现；`$4015` 的对应�
 - `$4000–$4007`：Pulse 1/2。
 - `$4008/$400A/$400B`：Triangle；`$4009` 忽略。
 - `$400C/$400E/$400F`：Noise；`$400D` 忽略。
-- `$4011`：DMC DAC 电平，独立于声道使能。
-- `$4015`：写入使能/清除长度；读取长度非零状态和 frame IRQ。
-- `$4017`：写入帧序列模式与 IRQ inhibit；读取未映射，未来由手柄总线处理。
+- `$4010–$4013`：DMC 速率/循环/IRQ、DAC 电平、采样地址与长度；`$4011` 独立于声道使能。
+- `$4015`：写入使能/清除长度及 DMC IRQ；读取长度非零、DMC 剩余字节及 frame/DMC IRQ。
+- `$4017`：写入帧序列模式与 IRQ inhibit；读取由手柄总线处理。
 
 `readMask` 明确哪些位被 APU 驱动。读 `$4015` 时为 `0xDF`，bit 5 保留 open bus；
 其他地址为 0。总线拥有者使用 `(readData & readMask) | (openBus & ~readMask)` 合并，

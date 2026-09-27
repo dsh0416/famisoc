@@ -6,7 +6,7 @@ import chisel3.util.experimental.loadMemoryFromFileInline
 import chisel3.simulator.{ChiselSim, PeekPokeAPI}
 import famisoc.apu.{ApuBus, ApuCore, NonlinearMixer}
 import famisoc.bus.{CpuPort, DevicePort}
-import famisoc.cpu.{Cpu6502, OamDma}
+import famisoc.cpu.{Cpu6502, CpuDma}
 import famisoc.ppu.PpuCore
 import java.awt.image.BufferedImage
 import java.nio.{ByteBuffer, ByteOrder}
@@ -52,9 +52,12 @@ class FastAudioPpuStub extends Module {
 /** Simulator-only version of the production address map. It replaces the
   * FPGA-oriented synchronous CPU RAM and prepare/accept gap with an asynchronous
   * RAM read and one accepted request per simulator clock. */
-class FastCpuBus extends Module {
+class FastCpuBus(inspector: Boolean = false, dmaDecoder: Boolean = false) extends Module {
   val io = IO(new Bundle {
+    val rawCpuAddress = if (dmaDecoder) Some(Input(UInt(16.W))) else None
+    val dmaReadData = Output(UInt(8.W))
     val cpuEnable = Input(Bool())
+    val cpuPrepare = Input(Bool())
     val cpu = new CpuPort
     val apu = Flipped(new ApuBus)
     val ppu = new DevicePort
@@ -62,19 +65,25 @@ class FastCpuBus extends Module {
     val cartridge = new DevicePort
     val oamDmaWrite = Output(Bool())
     val oamDmaPage = Output(UInt(8.W))
+    val inspectAddress = if (inspector) Some(Input(UInt(11.W))) else None
+    val inspectData = if (inspector) Some(Output(UInt(8.W))) else None
   })
   val accepted = io.cpu.valid && io.cpuEnable && !reset.asBool
   val read = accepted && !io.cpu.write
   val write = accepted && io.cpu.write
   val ramSelected = io.cpu.address < "h2000".U
   val ppuSelected = io.cpu.address >= "h2000".U && io.cpu.address < "h4000".U
-  val statusSelected = io.cpu.address === "h4015".U
-  val controllerSelected = io.cpu.address === "h4016".U || io.cpu.address === "h4017".U
+  // Internal APU register enable decodes the parked 6502 address, while
+  // its register index follows the DMA-selected external address low bits.
+  val apuActive = if (dmaDecoder) io.rawCpuAddress.get(15, 5) === "h200".U
+    else io.cpu.address(15, 5) === "h200".U
+  val statusSelected = apuActive && io.cpu.address(4, 0) === 21.U
+  val controllerSelected = apuActive && (io.cpu.address(4, 0) === 22.U || io.cpu.address(4, 0) === 23.U)
   val cartridgeSelected = io.cpu.address >= "h4020".U
 
   io.cpu.prepare := accepted
   io.cpu.accept := accepted
-  io.apu.address := io.cpu.address
+  io.apu.address := "h4000".U | io.cpu.address(4, 0)
   io.apu.writeData := io.cpu.writeData
   io.apu.read := read && statusSelected
   io.apu.write := write && (((io.cpu.address >= "h4000".U && io.cpu.address <= "h4013".U) ||
@@ -82,9 +91,14 @@ class FastCpuBus extends Module {
   for (port <- Seq(io.ppu, io.controllers, io.cartridge)) {
     port.address := io.cpu.address
     port.writeData := io.cpu.writeData
+    port.readStart := false.B
+    port.writeStart := false.B
   }
+  io.controllers.address := "h4000".U | io.cpu.address(4, 0)
   io.ppu.address := "h2000".U | io.cpu.address(2, 0)
   io.ppu.read := read && ppuSelected
+  io.ppu.readStart := io.cpuPrepare && io.cpu.valid && !io.cpu.write && ppuSelected
+  io.ppu.writeStart := io.cpuPrepare && io.cpu.valid && io.cpu.write && ppuSelected
   io.ppu.write := write && ppuSelected
   io.controllers.read := read && controllerSelected
   io.controllers.write := write && io.cpu.address === "h4016".U
@@ -94,19 +108,31 @@ class FastCpuBus extends Module {
   io.oamDmaPage := io.cpu.writeData
 
   val ram = Mem(2048, UInt(8.W))
+  if (inspector) io.inspectData.get := ram(io.inspectAddress.get)
   when(write && ramSelected) { ram(io.cpu.address(10, 0)) := io.cpu.writeData }
   val data = WireDefault(0.U(8.W)); val mask = WireDefault(0.U(8.W))
   when(read) {
     when(ramSelected) { data := ram(io.cpu.address(10, 0)); mask := "hff".U }
       .elsewhen(ppuSelected) { data := io.ppu.readData; mask := io.ppu.readMask }
-      .elsewhen(statusSelected) { data := io.apu.readData; mask := io.apu.readMask }
-      .elsewhen(controllerSelected) { data := io.controllers.readData; mask := io.controllers.readMask }
       .elsewhen(cartridgeSelected) { data := io.cartridge.readData; mask := io.cartridge.readMask }
   }
-  val held = RegInit(0.U(8.W)); val merged = (data & mask) | (held & ~mask)
-  io.cpu.readData := merged
+  val held = RegInit(0.U(8.W))
+  val internalHeld = RegInit(0.U(8.W))
+  val external = (data & mask) | (held & ~mask)
+  val controllerMask = Mux(controllerSelected, io.controllers.readMask, 0.U)
+  val controllerValue = (io.controllers.readData & controllerMask) | ~controllerMask
+  val driven = Mux(controllerSelected,
+    (external & ~controllerMask) | (controllerValue & controllerMask), external)
+  val internal = (io.apu.readData & io.apu.readMask) | (internalHeld & ~io.apu.readMask)
+  io.cpu.readData := Mux(statusSelected, internal, driven)
+  // OAM sees the external controller conflict; $4015 has a separate internal
+  // path to the DMA data latch despite not driving the external data pins.
+  io.dmaReadData := Mux(statusSelected, internal, Mux(mask.orR, external, driven))
   when(write) { held := io.cpu.writeData }
-    .elsewhen(read && !statusSelected) { held := merged }
+    .elsewhen(read && (!statusSelected || mask.orR)) { held := driven }
+  when(write) { internalHeld := io.cpu.writeData }
+    .elsewhen(read) { internalHeld := Mux(statusSelected, internal, driven) }
+
 }
 
 /** Simulation-only clock-compressed SoC. One PPU dot takes one simulator
@@ -222,34 +248,27 @@ class FastRomAudioHarness(prgSize: Int, prgHexFile: String, chrHexFile: String, 
   val cpuPhase = RegInit(0.U(2.W))
   cpuPhase := Mux(cpuPhase === 2.U, 0.U, cpuPhase + 1.U)
   val cpuEnable = cpuPhase === 2.U && !reset.asBool
-  val cpu = Module(new Cpu6502); val dma = Module(new OamDma); val bus = Module(new FastCpuBus)
+  val cpu = Module(new Cpu6502); val dma = Module(new CpuDma); val bus = Module(new FastCpuBus(dmaDecoder = true))
   val apu = Module(new ApuCore); val mixer = Module(new NonlinearMixer); val ppu = Module(new PpuCore)
   val cycleOdd = RegInit(false.B)
   when(cpuEnable) { cycleOdd := !cycleOdd }
-  val dmaOwnsBus = dma.io.active
   bus.io.cpuEnable := cpuEnable
-  bus.io.cpu.valid := Mux(dmaOwnsBus, dma.io.bus.valid, cpu.io.bus.valid)
-  bus.io.cpu.write := Mux(dmaOwnsBus, dma.io.bus.write, cpu.io.bus.write)
-  bus.io.cpu.address := Mux(dmaOwnsBus, dma.io.bus.address, cpu.io.bus.address)
-  bus.io.cpu.writeData := Mux(dmaOwnsBus, dma.io.bus.writeData, cpu.io.bus.writeData)
-  cpu.io.bus.readData := bus.io.cpu.readData
-  cpu.io.bus.prepare := bus.io.cpu.prepare && !dmaOwnsBus
-  cpu.io.bus.accept := bus.io.cpu.accept && !dmaOwnsBus
-  dma.io.bus.readData := bus.io.cpu.readData
-  dma.io.bus.prepare := bus.io.cpu.prepare && dmaOwnsBus
-  dma.io.bus.accept := bus.io.cpu.accept && dmaOwnsBus
-  dma.io.start := bus.io.oamDmaWrite; dma.io.page := bus.io.oamDmaPage
-  dma.io.cpuCycleOdd := cycleOdd; dma.io.haltAddress := cpu.io.bus.address
+  bus.io.cpuPrepare := cpuPhase === 0.U && !reset.asBool
+  dma.io.cpu <> cpu.io.bus; bus.io.cpu <> dma.io.bus
+  cpu.io.dmaHalt := dma.io.active
+  bus.io.rawCpuAddress.get := cpu.io.bus.address
+  dma.io.oamReadData := bus.io.dmaReadData
+  dma.io.dmc <> apu.io.dma
+  dma.io.cpuEnable := cpuEnable; dma.io.putCycle := cycleOdd
+  dma.io.oamStart := bus.io.oamDmaWrite; dma.io.oamPage := bus.io.oamDmaPage
   cpu.io.irq := apu.io.irq; cpu.io.nmi := ppu.io.nmi
   bus.io.apu <> apu.io.bus; apu.io.cpuEnable := cpuEnable
   ppu.io.cpu <> bus.io.ppu; ppu.io.enable := !reset.asBool
 
-  val strobe = RegInit(false.B); val padIndex = RegInit(VecInit(Seq.fill(2)(0.U(4.W))))
-  val selectedPad = bus.io.controllers.address(0)
-  when(bus.io.controllers.write) { strobe := bus.io.controllers.writeData(0); padIndex.foreach(_ := 0.U) }
-  when(bus.io.controllers.read && !strobe && padIndex(selectedPad) < 8.U) { padIndex(selectedPad) := padIndex(selectedPad) + 1.U }
-  bus.io.controllers.readData := Mux(padIndex(selectedPad) === 8.U && !strobe, 1.U, 0.U)
-  bus.io.controllers.readMask := "h1f".U
+  val controllers = Module(new famisoc.bus.ControllerPorts)
+  controllers.io.bus <> bus.io.controllers
+  controllers.io.cpuEnable := cpuEnable; controllers.io.putCycle := cycleOdd
+  controllers.io.buttons := VecInit(0.U(8.W), 0.U(8.W))
   val rom = Mem(prgSize, UInt(8.W)); loadMemoryFromFileInline(rom, prgHexFile.replace('\\', '/'))
   bus.io.cartridge.readData := rom(bus.io.cartridge.address(log2Ceil(prgSize) - 1, 0))
   bus.io.cartridge.readMask := Mux(bus.io.cartridge.address >= "h8000".U, "hff".U, 0.U)

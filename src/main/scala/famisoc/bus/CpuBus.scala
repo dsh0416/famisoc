@@ -1,6 +1,7 @@
 package famisoc.bus
 
 import chisel3._
+import chisel3.util.RegEnable
 import famisoc.apu.ApuBus
 
 /** Request fields are captured on prepare; the snapshot completes on accept.
@@ -16,21 +17,27 @@ class CpuPort extends Bundle {
   val accept = Output(Bool())
 }
 
-/** Router-facing peripheral port. Side effects occur only on read/write edges.
+/** Router-facing peripheral port. readStart/writeStart mark M2 rising;
+  * read/write mark M2 falling and the CPU's data/side-effect completion edge.
   * An absent peripheral must drive readData=0 and readMask=0.
   */
 class DevicePort extends Bundle {
   val address = Output(UInt(16.W))
   val writeData = Output(UInt(8.W))
   val read = Output(Bool())
+  // Start of M2, before the read-data/side-effect edge at the end of M2.
+  val readStart = Output(Bool())
+  val writeStart = Output(Bool())
   val write = Output(Bool())
   val readData = Input(UInt(8.W))
   val readMask = Input(UInt(8.W))
 }
 
 /** NTSC CPU address router. CPU execution and DMA arbitration live above it. */
-class CpuBus extends Module {
+class CpuBus(dmaDecoder: Boolean = false) extends Module {
   val io = IO(new Bundle {
+    val rawCpuAddress = if (dmaDecoder) Some(Input(UInt(16.W))) else None
+    val dmaReadData = Output(UInt(8.W))
     val cpuEnable = Input(Bool())
     val cpuPrepare = Input(Bool())
     val cpu = new CpuPort
@@ -59,23 +66,38 @@ class CpuBus extends Module {
   val write = accepted && isWrite
   val ramSelected = address < "h2000".U
   val ppuSelected = address >= "h2000".U && address < "h4000".U
-  val statusSelected = address === "h4015".U
-  val controllerSelected = address === "h4016".U || address === "h4017".U
+  // Internal APU register enable decodes the parked 6502 address, while
+  // its register index follows the DMA-selected external address low bits.
+  val apuActive = if (dmaDecoder) RegEnable(io.rawCpuAddress.get(15, 5) === "h200".U, false.B, preparing)
+    else address(15, 5) === "h200".U
+  val statusSelected = apuActive && address(4, 0) === 21.U
+  val controllerSelected = apuActive && (address(4, 0) === 22.U || address(4, 0) === 23.U)
   val cartridgeSelected = address >= "h4020".U
   val apuWriteSelected = (address >= "h4000".U && address <= "h4013".U) ||
     statusSelected || address === "h4017".U
 
   io.cpu.accept := accepted
   io.cpu.prepare := preparing
-  io.apu.address := address
+  io.apu.address := (if (dmaDecoder) "h4000".U | address(4, 0) else address)
   io.apu.writeData := writeData
   io.apu.read := read && statusSelected
   io.apu.write := write && apuWriteSelected
   for (port <- Seq(io.ppu, io.controllers, io.cartridge)) {
     port.address := address
     port.writeData := writeData
+    port.readStart := false.B
+    port.writeStart := false.B
   }
+  io.controllers.address := (if (dmaDecoder) "h4000".U | address(4, 0) else address)
   io.ppu.address := "h2000".U | address(2, 0)
+  io.ppu.readStart := preparing && io.cpu.valid && !io.cpu.write &&
+    io.cpu.address >= "h2000".U && io.cpu.address < "h4000".U
+  io.ppu.writeStart := preparing && io.cpu.valid && io.cpu.write &&
+    io.cpu.address >= "h2000".U && io.cpu.address < "h4000".U
+  when(preparing) {
+    io.ppu.address := "h2000".U | io.cpu.address(2, 0)
+    io.ppu.writeData := io.cpu.writeData
+  }
   io.ppu.read := read && ppuSelected
   io.ppu.write := write && ppuSelected
   io.controllers.read := read && controllerSelected
@@ -96,15 +118,24 @@ class CpuBus extends Module {
   when(read) {
     when(ramSelected) { data := ram.io.readData; mask := "hff".U }
       .elsewhen(ppuSelected) { data := io.ppu.readData; mask := io.ppu.readMask }
-      .elsewhen(statusSelected) { data := io.apu.readData; mask := io.apu.readMask }
-      .elsewhen(controllerSelected) { data := io.controllers.readData; mask := io.controllers.readMask }
       .elsewhen(cartridgeSelected) { data := io.cartridge.readData; mask := io.cartridge.readMask }
   }
   val held = RegInit(0.U(8.W))
-  val merged = (data & mask) | (held & ~mask)
-  io.cpu.readData := merged
+  val internalHeld = RegInit(0.U(8.W))
+  val external = (data & mask) | (held & ~mask)
+  val controllerMask = Mux(controllerSelected, io.controllers.readMask, 0.U)
+  val controllerValue = (io.controllers.readData & controllerMask) | ~controllerMask
+  val driven = Mux(controllerSelected,
+    (external & ~controllerMask) | (controllerValue & controllerMask), external)
+  val internal = (io.apu.readData & io.apu.readMask) | (internalHeld & ~io.apu.readMask)
+  io.cpu.readData := Mux(statusSelected, internal, driven)
+  // OAM sees the external controller conflict; $4015 has a separate internal
+  // path to the DMA data latch despite not driving the external data pins.
+  io.dmaReadData := Mux(statusSelected, internal, Mux(mask.orR, external, driven))
   io.openBus := held
   when(write) { held := writeData }
-    .elsewhen(read && !statusSelected) { held := merged }
-  // $4015 is internal to the 2A03 and does not refresh the external bus latch.
+    .elsewhen(read && (!statusSelected || mask.orR)) { held := driven }
+  when(write) { internalHeld := writeData }
+    .elsewhen(read) { internalHeld := Mux(statusSelected, internal, driven) }
+
 }

@@ -1,6 +1,6 @@
 # CPU 总线与 APU 集成
 
-`FamiSoC` 现在连接 `NtscTiming → Cpu6502/OamDma → CpuBus → ApuAudio`。
+`FamiSoC` 现在连接 `NtscTiming → Cpu6502/CpuDma → CpuBus → ApuAudio`。
 `BusSoC` 保留 `io.cpu` 外部主设备，供总线测试和 APU 寄存器 trace 使用。`ApuAudio` 包含现有 APU、
 非线性混音和 48 kHz PCM；独立入口 `ApuSynth` 也使用同一模块。
 
@@ -31,7 +31,10 @@
 
 CPU 仅在 `accept` 且**先前提交的是读操作**时采样 `readData`；此时实时输入 `write`
 可能已经改变，不能用它判断当前响应的方向。空闲时读值没有事务含义。
-准备阶段不提前读取带副作用的 I/O，APU/PPU/手柄读取仍在完成阶段发起。
+PPU 额外接收准备阶段的 `readStart/writeStart`，分别表示 M2 起始边沿。
+`$2002` 在 readStart 锁存并清除 VBlank，而精灵标志仍在完成阶段取值；
+PPUCTRL/PPUMASK 的写信号也由 writeStart 提前进入 PPU 同步路径。
+APU/手柄的读操作和 CPU 数据采样仍在完成阶段发生。
 
 没有 ready/wait-state 握手，最多一笔已锁存请求。`valid` 连续保持多个准备边沿，
 表示每个 CPU 周期提交一次访问，可在相邻 CPU 周期连续读写，无需插入等待周期。
@@ -42,7 +45,7 @@ CPU 仅在 `accept` 且**先前提交的是读操作**时采样 `readData`；此
 上升沿以该信号使能副作用，不能再假设它们会持续整整 12 个主时钟。
 
 `cpuEnable`/`apuEnable` 和 `ppuEnable` 不依赖 `valid`。CPU 暂无请求时 APU、
-frame counter 和 PCM 继续运行。OAM DMA 仲裁决定 CPU 或 DMA 哪个主设备占用总线周期；
+frame counter 和 PCM 继续运行。`CpuDma` 仲裁 CPU、OAM DMA 和 DMC DMA 对总线的占用；
 DMA 期间 CPU 状态冻结，公共时钟、PPU enable 和 APU enable 不停顿。
 
 ## 地址译码
@@ -70,7 +73,7 @@ RAM 上电内容未定义，测试和程序必须先写再读；复位不清除 
 尚未选定 FPGA、添加厂商原语或资源属性；是否映射到 BRAM，仍需由目标器件的综合报告确认。
 
 PPU 端口把镜像地址规范到 `$2000 | (address & 7)`。手柄和卡带端口保留完整地址。
-每个 `DevicePort` 都输出 `address/writeData/read/write`，输入 `readData/readMask`。
+每个 `DevicePort` 都输出 `address/writeData/readStart/writeStart/read/write`，输入 `readData/readMask`。
 读数据按位提供驱动掩码，未连接设备必须将两个输入都接零；即使未选设备意外提供
 非零响应，路由器也不会采纳。`FamiConsole` 已把该端口连接到 `PpuCore`；
 保留独立端口的 `FamiSoC`/`BusSoC` 仍可用于聚焦总线测试。
@@ -78,6 +81,8 @@ PPU 端口把镜像地址规范到 `$2000 | (address & 7)`。手柄和卡带端�
 `oamDmaWrite` 表示 `$4014` 写入事件，同边沿的 `oamDmaPage` 是页号。
 `FamiSoC` 中的 `OamDma` 锁存该请求，完成一个 halt 周期、必要的奇偶对齐周期，随后交替执行
 256 次源页读取和 `$2004` 写入，总计停顿 CPU 513 或 514 个周期。
+DMC 取数可延长 OAM DMA；内部 APU/手柄译码保留 CPU 被暂停时的高地址，
+再结合 DMA 总线的低地址，因此 DMA 期间也可能触发寄存器读取和手柄时钟。
 卡带端口当前只响应 `$4020` 以上，尚不支持卡带监听其他地址、扩展低地址映射、
 bus conflict 或 mapper IRQ。顶层 `irq` 当前只来自 APU。
 
@@ -87,8 +92,9 @@ bus conflict 或 mapper IRQ。顶层 `irq` 当前只来自 APU。
 普通读取按 `(readData & readMask) | (held & ~readMask)` 合并，并锁存合并结果。
 未驱动的读取、无效请求、非 CPU 边沿不会改变锁存值。不模拟电容衰减或电气上拉。
 
-`$4015` 读取为特殊情况：它是 2A03 内部寄存器，bit 5 取外部总线的保持值，
-但读取本身不刷新外部总线锁存。APU 仍在接受读取的边沿处理 IRQ 清除，
+`$4015` 读取为特殊情况：它是 2A03 内部寄存器，bit 5 取内部数据总线的保持值，
+读取本身不刷新外部总线锁存。内部与外部保持值分别记录，以处理 DMA 时的译码冲突。
+APU 在接受读取后按 get/put 相位处理 IRQ 清除，
 同时发生的 IRQ 设置事件优先级继续由 APU 决定。
 
 ## 验证

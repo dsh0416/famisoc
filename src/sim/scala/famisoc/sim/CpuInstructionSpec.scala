@@ -52,6 +52,7 @@ class CpuInstructionSpec extends AnyFlatSpec with ChiselSim {
       dut.initial.pc.poke(0); dut.initial.a.poke(0); dut.initial.x.poke(0)
       dut.initial.y.poke(0); dut.initial.s.poke(0); dut.initial.p.poke(0x24)
       dut.io.irq.poke(false); dut.io.nmi.poke(false)
+      dut.io.dmaHalt.poke(false)
       dut.io.bus.prepare.poke(false); dut.io.bus.accept.poke(false); dut.io.bus.readData.poke(0)
       dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
       val errors = ArrayBuffer.empty[String]

@@ -73,9 +73,11 @@ class CpuDecodeEquivalence extends Module {
 }
 
 class CpuDecodeSpec extends AnyFlatSpec with ChiselSim {
-  "Decode ROM" should "match the previous decoder for all 256 opcodes including unsupported and KIL opcodes" in {
+  "Decode ROM" should "preserve the official and KIL decodes while adding undocumented instructions" in {
     simulate(new CpuDecodeEquivalence) { dut =>
-      for (code <- 0 until 256) {
+      val documented = OfficialOpcodes.hex.map(Integer.parseInt(_, 16))
+      val kil = Seq(0x02,0x12,0x22,0x32,0x42,0x52,0x62,0x72,0x92,0xb2,0xd2,0xf2)
+      for (code <- documented ++ kil) {
         dut.io.code.poke(code)
         dut.io.matches.expect(true)
       }

@@ -40,6 +40,7 @@ class CpuSpec extends AnyFlatSpec with ChiselSim {
       Seq(0x48, 0xa9, 0x7f, 0x68, 0x60).indices.foreach(i =>
         memory(0x8020 + i) = Seq(0x48, 0xa9, 0x7f, 0x68, 0x60)(i))
       dut.io.irq.poke(false); dut.io.nmi.poke(false); dut.io.bus.prepare.poke(true); dut.io.bus.accept.poke(true)
+      dut.io.dmaHalt.poke(false)
       dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
       var writes = Vector.empty[(Int, Int)]
       var cycles = 0
@@ -65,10 +66,12 @@ class CpuSpec extends AnyFlatSpec with ChiselSim {
       simulate(new OamDma) { dut =>
         dut.io.bus.prepare.poke(true); dut.io.bus.accept.poke(true); dut.io.bus.readData.poke(0)
         dut.io.page.poke(2); dut.io.cpuCycleOdd.poke(odd); dut.io.haltAddress.poke(0x8123)
+        dut.io.haltWrite.poke(false)
         dut.io.start.poke(false); dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
         dut.io.start.poke(true); dut.clock.step(); dut.io.start.poke(false)
         var cycles = 0; var writes = Vector.empty[Int]
         while (dut.io.active.peek().litToBoolean && cycles < 520) {
+          dut.io.cpuCycleOdd.poke(if (cycles % 2 == 0) !odd else odd)
           val address = dut.io.bus.address.peek().litValue.toInt
           dut.io.bus.readData.poke(address & 0xff)
           if (dut.io.bus.write.peek().litToBoolean) {

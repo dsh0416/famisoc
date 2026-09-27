@@ -70,18 +70,12 @@ class RomAudioHarness(prgSize: Int, hexFile: String) extends Module {
   ppu.io.enable := soc.io.ppuEnable
   soc.io.nmi := ppu.io.nmi
   // No buttons attached. Reads after eight shifts return 1, like a standard pad.
-  val strobe = RegInit(false.B)
-  val padIndex = RegInit(VecInit(Seq.fill(2)(0.U(4.W))))
-  val selectedPad = soc.io.controllers.address(0)
-  when(soc.io.controllers.write) {
-    strobe := soc.io.controllers.writeData(0)
-    padIndex.foreach(_ := 0.U)
-  }
-  when(soc.io.controllers.read && !strobe && padIndex(selectedPad) < 8.U) {
-    padIndex(selectedPad) := padIndex(selectedPad) + 1.U
-  }
-  soc.io.controllers.readData := Mux(padIndex(selectedPad) === 8.U && !strobe, 1.U, 0.U)
-  soc.io.controllers.readMask := "h1f".U
+  val controllers = Module(new famisoc.bus.ControllerPorts)
+  val putCycle = RegInit(false.B)
+  when(soc.io.cpuEnable) { putCycle := !putCycle }
+  controllers.io.bus <> soc.io.controllers
+  controllers.io.cpuEnable := soc.io.cpuEnable; controllers.io.putCycle := putCycle
+  controllers.io.buttons := VecInit(0.U(8.W), 0.U(8.W))
   val rom = Mem(prgSize, UInt(8.W))
   loadMemoryFromFileInline(rom, hexFile.replace('\\', '/'))
   soc.io.cartridge.readData := rom(soc.io.cartridge.address(log2Ceil(prgSize) - 1, 0))

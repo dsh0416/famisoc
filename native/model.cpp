@@ -20,6 +20,17 @@ struct FamiModel {
 };
 uint32_t fami_abi() { return FAMISOC_ABI; }
 uint32_t fami_threads() { return MODEL_THREADS; }
+int fami_cpu_ram(FamiModel* m, uint8_t* bytes, uint32_t size) {
+    if (!m || !bytes || size != 2048) return -1;
+    try {
+        auto& t = *m->top;
+        for (uint32_t address = 0; address < size; ++address) {
+            t.inspectCpuAddress = address; t.eval(); bytes[address] = t.inspectCpuData;
+        }
+        t.inspectCpuAddress = 0; t.eval();
+        return 0;
+    } catch (...) { return -2; }
+}
 int fami_snapshot(FamiModel* m, FamiSnapshot* out) {
     if (!m || !out) return -1;
     try {

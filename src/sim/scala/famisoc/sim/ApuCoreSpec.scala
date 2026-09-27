@@ -11,14 +11,15 @@ class ApuCoreSpec extends AnyFlatSpec with ChiselSim {
       import b.{value, cycle, check, tick, run => advance, until, reset, write, read, fiveStep, quarters, halves, waitFor, nextQuarter}
       val d = dut.io.debug
       reset(); until(29827); dut.io.irq.expect(false)
+      tick(); dut.io.irq.expect(false) // Status precedes the CPU IRQ line.
       tick(); dut.io.irq.expect(true)
       check((read() & 0x40) != 0, "status sees IRQ"); dut.io.irq.expect(true)
-      read(); dut.io.irq.expect(true); read(); dut.io.irq.expect(false)
+      read(); dut.io.irq.expect(true); read(); tick(); dut.io.irq.expect(false)
       check(quarters == Seq(7457, 14913, 22371, 29829), "4-step quarters")
       check(halves == Seq(14913, 29829), "4-step halves")
       for (offset <- Seq(0, 1)) {
         reset(); advance(offset); write(0x4017, 0xc0)
-        val applied = if (offset == 0) 4 else 6
+        val applied = 4 // Reset is applied at the next get/put-aligned APU edge.
         until(applied - 1); check(quarters.isEmpty, "$4017 applied early")
         tick(); check(quarters == Seq(applied), "$4017 3/4-cycle delay")
         until(applied + 37282)
@@ -26,7 +27,7 @@ class ApuCoreSpec extends AnyFlatSpec with ChiselSim {
         check(halves == Seq(0, 14913, 37281).map(_ + applied), "5-step halves")
         dut.io.irq.expect(false)
       }
-      reset(); until(7453); write(0x4017, 0xc0); until(7458)
+      reset(); until(7454); write(0x4017, 0xc0); until(7458)
       check(quarters == Seq(7457) && halves.isEmpty, "adjacent frame-clock suppression")
       reset(); until(29828); write(0x4017, 0x40); dut.io.irq.expect(false)
       advance(30000); dut.io.irq.expect(false)

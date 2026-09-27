@@ -11,6 +11,11 @@ object CpuOperation {
   val Ror = 12.U(5.W); val Stx = 13.U(5.W); val Ldx = 14.U(5.W); val Dec = 15.U(5.W)
   val Inc = 16.U(5.W); val Bit = 17.U(5.W); val Sty = 18.U(5.W); val Ldy = 19.U(5.W)
   val Cpy = 20.U(5.W); val Cpx = 21.U(5.W)
+  val Slo = 22.U(6.W); val Rla = 23.U(6.W); val Sre = 24.U(6.W); val Rra = 25.U(6.W)
+  val Sax = 26.U(6.W); val Lax = 27.U(6.W); val Dcp = 28.U(6.W); val Isc = 29.U(6.W)
+  val Anc = 30.U(6.W); val Alr = 31.U(6.W); val Arr = 32.U(6.W); val Xaa = 33.U(6.W)
+  val Lxa = 34.U(6.W); val Axs = 35.U(6.W); val Ahx = 36.U(6.W); val Shx = 37.U(6.W)
+  val Shy = 38.U(6.W); val Tas = 39.U(6.W); val Las = 40.U(6.W)
 }
 
 object AddressMode {
@@ -36,14 +41,16 @@ class CpuDebug extends Bundle {
   * All documented NMOS 6502 instructions and addressing modes are implemented,
   * including dummy bus accesses, page-cross penalties, the indirect-JMP wrap
   * bug, interrupt entry, and read/modify/write double writes. The decimal flag
-  * remains software-visible but arithmetic is always binary. Unknown opcodes
-  * execute as two-cycle NOPs; the twelve KIL opcodes stop the core until reset.
+  * remains software-visible but arithmetic is always binary. Undocumented
+  * instructions retain their addressing, dummy accesses and NMOS bus quirks;
+  * the twelve KIL opcodes stop the core until reset.
   */
 class Cpu6502 extends Module {
   val io = IO(new Bundle {
     val bus = Flipped(new CpuPort)
     val irq = Input(Bool())
     val nmi = Input(Bool())
+    val dmaHalt = Input(Bool())
     val debug = Output(new CpuDebug)
   })
 
@@ -55,7 +62,15 @@ class Cpu6502 extends Module {
   val operand = Reg(UInt(8.W)); val low = Reg(UInt(8.W)); val pointer = Reg(UInt(8.W))
   val effective = Reg(UInt(16.W)); val baseHigh = Reg(UInt(8.W)); val memoryData = Reg(UInt(8.W))
   val originalMemoryData = Reg(UInt(8.W))
-  val operation = RegInit(CpuOperation.Nop); val mode = RegInit(AddressMode.Imp)
+  val operation = RegInit(0.U(6.W)); val mode = RegInit(AddressMode.Imp)
+  val instructionKind = RegInit(CpuInstructionKind.KImplied)
+  val storing = instructionKind === CpuInstructionKind.KStore
+  val modifying = instructionKind === CpuInstructionKind.KRmw
+  val compound = operation === CpuOperation.Slo || operation === CpuOperation.Rla ||
+    operation === CpuOperation.Sre || operation === CpuOperation.Rra ||
+    operation === CpuOperation.Dcp || operation === CpuOperation.Isc
+  val arithmetic = operation === CpuOperation.Adc || operation === CpuOperation.Sbc ||
+    operation === CpuOperation.Rra || operation === CpuOperation.Isc
   val pageCross = RegInit(false.B); val interruptVector = RegInit("hfffe".U(16.W))
   val interruptBreak = RegInit(false.B)
   val nmiLast = RegNext(io.nmi, false.B); val nmiPending = RegInit(false.B)
@@ -72,6 +87,13 @@ class Cpu6502 extends Module {
     rtiPullHigh, interruptDummy, interruptPushHigh, interruptPushLow, interruptPushStatus,
     jammed) = states.drop(40)
   val state = RegInit(reset0)
+  val irqPolled = RegInit(false.B)
+  val nmiPolled = RegInit(false.B)
+  when(io.bus.accept && state =/= fetch && state =/= branchTaken &&
+      state =/= vectorLow && state =/= vectorHigh && state < interruptDummy) {
+    irqPolled := (io.irq && !p(I)) || (state === branchCross && irqPolled)
+    nmiPolled := nmiPending || (state === branchCross && nmiPolled)
+  }
 
   import CpuInstructionKind._
   val decoder = Module(new CpuDecoder)
@@ -95,11 +117,19 @@ class Cpu6502 extends Module {
     is(CpuOperation.Lsr) { alu.io.operation := AluOp.Lsr }
     is(CpuOperation.Rol) { alu.io.operation := AluOp.Rol }
     is(CpuOperation.Ror) { alu.io.operation := AluOp.Ror }
+    is(CpuOperation.Slo) { alu.io.operation := Mux(state === rmwRead, AluOp.Asl, AluOp.Or) }
+    is(CpuOperation.Rla) { alu.io.operation := Mux(state === rmwRead, AluOp.Rol, AluOp.And) }
+    is(CpuOperation.Sre) { alu.io.operation := Mux(state === rmwRead, AluOp.Lsr, AluOp.Xor) }
+    is(CpuOperation.Rra) { alu.io.operation := Mux(state === rmwRead, AluOp.Ror, AluOp.Adc) }
+    is(CpuOperation.Dcp) { alu.io.operation := AluOp.Sbc; alu.io.carryIn := true.B }
+    is(CpuOperation.Isc) { alu.io.operation := AluOp.Sbc }
   }
   val rmwInput = Mux(state === accumulator, a, io.bus.readData)
   when(state === accumulator || state === rmwRead) { alu.io.right := rmwInput }
-  when(operation === CpuOperation.Dec) { alu.io.right := rmwInput - 1.U; alu.io.operation := AluOp.Pass }
-  when(operation === CpuOperation.Inc) { alu.io.right := rmwInput + 1.U; alu.io.operation := AluOp.Pass }
+  when(state === rmwRead) {
+    when(operation === CpuOperation.Dec || operation === CpuOperation.Dcp) { alu.io.right := rmwInput - 1.U; alu.io.operation := AluOp.Pass }
+    when(operation === CpuOperation.Inc || operation === CpuOperation.Isc) { alu.io.right := rmwInput + 1.U; alu.io.operation := AluOp.Pass }
+  }
 
   def setNZ(value: UInt): Unit = { p := Cat(value(7), p(6, 2), value === 0.U, p(0)) }
   def executeRead(value: UInt): Unit = {
@@ -107,16 +137,41 @@ class Cpu6502 extends Module {
     when(operation === CpuOperation.Lda) { a := value; setNZ(value) }
       .elsewhen(operation === CpuOperation.Ldx) { x := value; setNZ(value) }
       .elsewhen(operation === CpuOperation.Ldy) { y := value; setNZ(value) }
+      .elsewhen(operation === CpuOperation.Lax) { a := value; x := value; setNZ(value) }
+      .elsewhen(operation === CpuOperation.Las) { val result = value & sp; a := result; x := result; sp := result; setNZ(result) }
+      .elsewhen(operation === CpuOperation.Anc) {
+        val result = a & value; a := result; p := Cat(result(7), p(6, 2), result === 0.U, result(7))
+      }.elsewhen(operation === CpuOperation.Alr) {
+        val combined = a & value; val result = Cat(0.U(1.W), combined(7, 1))
+        a := result; p := Cat(false.B, p(6, 2), result === 0.U, combined(0))
+      }.elsewhen(operation === CpuOperation.Arr) {
+        val combined = a & value; val result = Cat(p(C), combined(7, 1))
+        a := result; p := Cat(result(7), result(6) ^ result(5), p(5, 2), result === 0.U, result(6))
+      }.elsewhen(operation === CpuOperation.Xaa || operation === CpuOperation.Lxa) {
+        val result = (a | "hee".U) & value & Mux(operation === CpuOperation.Xaa, x, "hff".U)
+        a := result; when(operation === CpuOperation.Lxa) { x := result }; setNZ(result)
+      }.elsewhen(operation === CpuOperation.Axs) {
+        val result = (a & x) - value
+        x := result; p := Cat(result(7), p(6, 2), result === 0.U, (a & x) >= value)
+      }
       .elsewhen(operation === CpuOperation.Bit) { p := Cat(value(7, 6), p(5, 2), (a & value) === 0.U, p(0)) }
-      .elsewhen(operation === CpuOperation.Cmp || operation === CpuOperation.Cpx || operation === CpuOperation.Cpy) {
+      .elsewhen(operation === CpuOperation.Cmp || operation === CpuOperation.Cpx || operation === CpuOperation.Cpy || operation === CpuOperation.Dcp) {
         p := Cat(alu.io.negative, p(6, 2), alu.io.zero, alu.io.carry)
-      }.otherwise {
+      }.elsewhen(operation =/= CpuOperation.Nop) {
         a := alu.io.result
-        p := Cat(alu.io.negative, Mux(operation === CpuOperation.Adc || operation === CpuOperation.Sbc, alu.io.overflow, p(V)),
-          p(5, 2), alu.io.zero, Mux(operation === CpuOperation.Adc || operation === CpuOperation.Sbc, alu.io.carry, p(C)))
+        p := Cat(alu.io.negative, Mux(arithmetic, alu.io.overflow, p(V)),
+          p(5, 2), alu.io.zero, Mux(arithmetic, alu.io.carry, p(C)))
       }
   }
-  val storeValue = MuxLookup(operation, a)(Seq(CpuOperation.Stx -> x, CpuOperation.Sty -> y))
+  val highStore = operation === CpuOperation.Ahx || operation === CpuOperation.Shx ||
+    operation === CpuOperation.Shy || operation === CpuOperation.Tas
+  val highMaskDisabled = RegInit(false.B)
+  when(io.bus.accept && state === fetch) { highMaskDisabled := false.B }
+  when(io.dmaHalt && state === indexedCheck) { highMaskDisabled := true.B }
+  val highMask = Mux(highMaskDisabled, "hff".U, (baseHigh + 1.U)(7, 0))
+  val storeValue = MuxLookup(operation, a)(Seq(CpuOperation.Stx -> x, CpuOperation.Sty -> y,
+    CpuOperation.Sax -> (a & x), CpuOperation.Ahx -> (a & x & highMask),
+    CpuOperation.Tas -> (a & x & highMask), CpuOperation.Shx -> (x & highMask), CpuOperation.Shy -> (y & highMask)))
 
   val stackAddress = Cat("h01".U(8.W), sp)
   io.bus.valid := state =/= jammed
@@ -135,7 +190,10 @@ class Cpu6502 extends Module {
     is(indirectYLow) { io.bus.address := operand }
     is(indirectYHigh) { io.bus.address := (operand + 1.U)(7, 0) }
     is(memoryRead) { io.bus.address := effective }
-    is(memoryWrite) { io.bus.address := effective; io.bus.write := true.B; io.bus.writeData := storeValue }
+    is(memoryWrite) {
+      io.bus.address := Mux(highStore && pageCross, Cat(storeValue, effective(7, 0)), effective)
+      io.bus.write := true.B; io.bus.writeData := storeValue
+    }
     is(rmwRead) { io.bus.address := effective }
     is(rmwDummy) { io.bus.address := effective; io.bus.write := true.B; io.bus.writeData := originalMemoryData }
     is(rmwWrite) { io.bus.address := effective; io.bus.write := true.B; io.bus.writeData := memoryData }
@@ -175,11 +233,12 @@ class Cpu6502 extends Module {
       is(vectorLow) { low := io.bus.readData; state := vectorHigh }
       is(vectorHigh) { pc := Cat(io.bus.readData, low); p := p | "h24".U; state := fetch }
       is(fetch) {
-        when(nmiPending || (io.irq && !p(I))) {
-          interruptVector := Mux(nmiPending, "hfffa".U, "hfffe".U); interruptBreak := false.B
-          nmiPending := false.B; state := interruptDummy
+        when(nmiPolled || irqPolled) {
+          interruptVector := Mux(nmiPolled, "hfffa".U, "hfffe".U); interruptBreak := false.B
+          when(nmiPolled) { nmiPending := false.B }
+          irqPolled := false.B; nmiPolled := false.B; state := interruptDummy
         }.otherwise {
-          opcode := io.bus.readData; pc := pc + 1.U; operation := decodedOp; mode := decodedMode
+          opcode := io.bus.readData; pc := pc + 1.U; operation := decodedOp; mode := decodedMode; instructionKind := decodedKind
           switch(decodedKind) {
             is(KRead) {
               when(decodedMode === AddressMode.Imm) { state := immediate }
@@ -187,7 +246,7 @@ class Cpu6502 extends Module {
                 .otherwise { state := absoluteLow }
             }
             is(KStore) { state := Mux(decodedMode === AddressMode.Zp || decodedMode === AddressMode.ZpX || decodedMode === AddressMode.ZpY || decodedMode === AddressMode.IndX || decodedMode === AddressMode.IndY, zeroPage, absoluteLow) }
-            is(KRmw) { state := Mux(decodedMode === AddressMode.Zp || decodedMode === AddressMode.ZpX, zeroPage, absoluteLow) }
+            is(KRmw) { state := Mux(decodedMode === AddressMode.Zp || decodedMode === AddressMode.ZpX || decodedMode === AddressMode.IndX || decodedMode === AddressMode.IndY, zeroPage, absoluteLow) }
             is(KBranch) { state := branchOffset }
             is(KImplied) { state := implied }
             is(KAcc) { state := accumulator }
@@ -222,15 +281,15 @@ class Cpu6502 extends Module {
       is(immediate) { executeRead(io.bus.readData); pc := pc + 1.U; state := fetch }
       is(zeroPage) {
         operand := io.bus.readData; pc := pc + 1.U
-        when(mode === AddressMode.Zp) { effective := Cat(0.U(8.W), io.bus.readData); state := Mux(operation === CpuOperation.Sta || operation === CpuOperation.Stx || operation === CpuOperation.Sty, memoryWrite, Mux(operation === CpuOperation.Dec || operation === CpuOperation.Inc || operation === CpuOperation.Asl || operation === CpuOperation.Rol || operation === CpuOperation.Lsr || operation === CpuOperation.Ror, rmwRead, memoryRead)) }
+        when(mode === AddressMode.Zp) { effective := Cat(0.U(8.W), io.bus.readData); state := Mux(storing, memoryWrite, Mux(modifying, rmwRead, memoryRead)) }
           .elsewhen(mode === AddressMode.ZpX || mode === AddressMode.ZpY) { state := zeroIndex }
           .elsewhen(mode === AddressMode.IndX) { state := indirectXDummy }
           .otherwise { state := indirectYLow }
       }
       is(zeroIndex) {
         effective := Cat(0.U(8.W), operand + Mux(mode === AddressMode.ZpY, y, x));
-        state := Mux(operation === CpuOperation.Sta || operation === CpuOperation.Stx || operation === CpuOperation.Sty, memoryWrite,
-          Mux(operation === CpuOperation.Dec || operation === CpuOperation.Inc || operation === CpuOperation.Asl || operation === CpuOperation.Rol || operation === CpuOperation.Lsr || operation === CpuOperation.Ror, rmwRead, memoryRead))
+        state := Mux(storing, memoryWrite,
+          Mux(modifying, rmwRead, memoryRead))
       }
       is(absoluteLow) { low := io.bus.readData; pc := pc + 1.U; state := Mux(opcode === "h20".U, jsrDummy, absoluteHigh) }
       is(absoluteHigh) {
@@ -240,32 +299,30 @@ class Cpu6502 extends Module {
         when(opcode === "h4c".U) { pc := Cat(io.bus.readData, low); state := fetch }
           .elsewhen(opcode === "h6c".U) { effective := Cat(io.bus.readData, low); state := jmpIndirectLow }
           .elsewhen(mode === AddressMode.AbsX || mode === AddressMode.AbsY) { state := indexedCheck }
-          .otherwise { state := Mux(operation === CpuOperation.Sta || operation === CpuOperation.Stx || operation === CpuOperation.Sty, memoryWrite, Mux(operation === CpuOperation.Dec || operation === CpuOperation.Inc || operation === CpuOperation.Asl || operation === CpuOperation.Rol || operation === CpuOperation.Lsr || operation === CpuOperation.Ror, rmwRead, memoryRead)) }
+          .otherwise { state := Mux(storing, memoryWrite, Mux(modifying, rmwRead, memoryRead)) }
       }
       is(indexedCheck) {
-        val modifying = operation === CpuOperation.Dec || operation === CpuOperation.Inc || operation === CpuOperation.Asl || operation === CpuOperation.Rol || operation === CpuOperation.Lsr || operation === CpuOperation.Ror
-        val storing = operation === CpuOperation.Sta || operation === CpuOperation.Stx || operation === CpuOperation.Sty
         when(storing) { state := memoryWrite }.elsewhen(modifying) { state := rmwRead }
           .elsewhen(pageCross) { state := memoryRead }.otherwise { executeRead(io.bus.readData); state := fetch }
       }
       is(indirectXDummy) { pointer := operand + x; state := indirectXLow }
       is(indirectXLow) { low := io.bus.readData; state := indirectXHigh }
-      is(indirectXHigh) { effective := Cat(io.bus.readData, low); state := Mux(operation === CpuOperation.Sta, memoryWrite, memoryRead) }
+      is(indirectXHigh) { effective := Cat(io.bus.readData, low); state := Mux(storing, memoryWrite, Mux(modifying, rmwRead, memoryRead)) }
       is(indirectYLow) { low := io.bus.readData; state := indirectYHigh }
       is(indirectYHigh) {
         val sum = Cat(io.bus.readData, low) + y; effective := sum; baseHigh := io.bus.readData; pageCross := sum(15, 8) =/= io.bus.readData; state := indexedCheck
       }
       is(memoryRead) { executeRead(io.bus.readData); state := fetch }
-      is(memoryWrite) { state := fetch }
+      is(memoryWrite) { when(operation === CpuOperation.Tas) { sp := a & x }; state := fetch }
       is(rmwRead) {
         originalMemoryData := io.bus.readData
         memoryData := alu.io.result
         p := Cat(alu.io.negative, p(6, 2), alu.io.zero,
-          Mux(operation === CpuOperation.Inc || operation === CpuOperation.Dec, p(C), alu.io.carry))
+          Mux(operation === CpuOperation.Inc || operation === CpuOperation.Dec || operation === CpuOperation.Dcp || operation === CpuOperation.Isc, p(C), alu.io.carry))
         state := rmwDummy
       }
       is(rmwDummy) { state := rmwWrite }
-      is(rmwWrite) { state := fetch }
+      is(rmwWrite) { when(compound) { executeRead(memoryData) }; state := fetch }
       is(branchOffset) {
         pc := pc + 1.U; operand := io.bus.readData
         val condition = MuxLookup(opcode(7, 6), false.B)(Seq(
@@ -309,7 +366,11 @@ class Cpu6502 extends Module {
       }
       is(interruptPushHigh) { sp := sp - 1.U; state := interruptPushLow }
       is(interruptPushLow) { sp := sp - 1.U; state := interruptPushStatus }
-      is(interruptPushStatus) { sp := sp - 1.U; p := p.bitSet(I.U, true.B); state := vectorLow }
+      is(interruptPushStatus) {
+        sp := sp - 1.U; p := p.bitSet(I.U, true.B); state := vectorLow
+        when(nmiPending) { interruptVector := "hfffa".U; nmiPending := false.B }
+        nmiPolled := false.B; irqPolled := false.B
+      }
     }
   }
 

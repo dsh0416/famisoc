@@ -3,16 +3,19 @@
 `Cpu6502` 是按 CPU 总线周期推进的 NMOS 6502 核。它实现全部官方 opcode 与寻址模式、
 二进制 ADC/SBC、页跨越附加周期、分支 dummy read、读改写双写、6502 间接 JMP 页内回绕、
 栈、RESET、IRQ、边沿锁存 NMI 和 KIL 停机。2A03 不含十进制运算电路，因此 D 标志仍可由
-SED/CLD 和栈操作读写，但不会改变 ADC/SBC。未实现语义的非官方 opcode 暂按两周期 NOP；
-十二个 KIL opcode 会停机直到复位。
+SED/CLD 和栈操作读写，但不会改变 ADC/SBC。非官方指令包含复合 RMW、LAX/SAX、立即数运算、
+高字节存储及其跨页/DMA 行为，NOP 保留各自的长度、寻址和 dummy read；十二个 KIL opcode 会停机直到复位。
+IRQ/NMI 在指令周期中采样，NMI 可在 BRK/IRQ 推栈期间改选中断向量。
 
 CPU 在每个周期持续给出一笔请求。`CpuBus` 在半周期准备边沿锁存请求，在 CPU enable 边沿
 返回读数据并产生设备副作用。OAM DMA 获得总线时只屏蔽 CPU 的 accept，CPU 寄存器与微状态
 保持不变，APU/PPU 时基继续推进。
 
-写 `$4014` 后，`OamDma` 在下一个周期接管总线。它先执行 halt 周期；根据开始时 CPU 周期
+写 `$4014` 后，`OamDma` 等待下一个读周期接管总线，连续写入仍可更新页号。它先执行 halt 周期；根据开始时 CPU 周期
 奇偶性增加一个对齐周期，然后从 `$xx00–$xxFF` 逐字节读取并写到 `$2004`。因此 DMA 包含
 256 个读周期和 256 个写周期，CPU 总停顿为 513 或 514 个周期。
+`CpuDma` 统一仲裁 OAM 与 DMC 请求：DMC 取数优先，halt/dummy/alignment 可与 OAM 重叠，
+同时保留被重复读取地址的外设副作用及 DMC 显式/隐式中止行为。
 
 `CpuDebug` 暴露 PC、A/X/Y/S/P、最近 opcode、指令取指 `sync` 和 `jammed`，只用于验证和板级
 可观测性，不参与执行。
@@ -42,3 +45,4 @@ B/U 在寄存器 P 比较时按硬件语义规范化，推栈数据仍逐位严�
 `CpuSpec` 另检查 ALU、复位向量、连续程序的 JSR/RTS/栈和 OAM DMA 的两种长度。
 本轮逐指令向量不覆盖非法 opcode、中断输入的采样边界、DMA 仲裁或 SoC 地址映射，
 也不等同于跑完上游每 opcode 的全部 10000 组测试或游戏兼容性验证。
+这些边界另由 [AccuracyCoin 原生 RTL 回归](accuracycoin.md) 检查。

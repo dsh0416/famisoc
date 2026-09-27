@@ -21,6 +21,7 @@ class SoCBusSpec extends AnyFlatSpec with ChiselSim {
   "FamiSoC bus and APU" should "sample one transaction per CPU edge while audio and IRQ keep running" in {
     simulate(new SoCHarness, settings = AudioSimulation.settings[SoCHarness]) { dut =>
       val io = dut.io
+      io.dma.accept.poke(false); io.dma.data.poke(0)
       io.cpu.valid.poke(false); io.cpu.write.poke(false); io.cpu.address.poke(0); io.cpu.writeData.poke(0)
       for (port <- Seq(io.ppu, io.controllers, io.cartridge)) { port.readData.poke(0); port.readMask.poke(0) }
       dut.capture.pcmAddress.poke(0); dut.capture.dacAddress.poke(0)
@@ -71,10 +72,13 @@ class SoCBusSpec extends AnyFlatSpec with ChiselSim {
       dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
       reader = new CaptureReader(dut, dut.capture, true)
       write(0x4018, 0xa0)
-      reader.runTo(29828L * 12); io.irq.expect(true)
+      reader.runTo(29828L * 12); io.irq.expect(false)
+      // The CPU IRQ pin follows the internal frame flag one CPU cycle later.
+      reader.runTo(29829L * 12); io.irq.expect(true)
       read(0x4017, 0xa0); io.irq.expect(true)
       reader.runTo(29831L * 12)
-      read(0x4015, 0x60); io.irq.expect(false); io.openBus.expect(0xa0)
+      read(0x4015, 0x60); io.irq.expect(true); io.openBus.expect(0xa0)
+      reader.runTo(reader.master + 12); io.irq.expect(false)
       read(0x4018, 0xa0)
     }
   }

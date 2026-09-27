@@ -34,10 +34,12 @@ both directions to 512x480, centered with 64 black pixels on either side.
 RGB565 conversion uses the same 64-color palette and emphasis attenuation as
 `native/src/core.zig`; emphasis is preserved for each pixel.
 
-Hold **KEY1** to display a palette grid with a white border. Release it to
-return to PPU output. The selection is captured at a source frame boundary,
-so allow a few frames for it to appear. The test pattern passes through the
-same FIFO, SDRAM, scanline caches and palette conversion as real PPU pixels.
+Until the first complete PPU frame is available, VGA displays a palette grid
+with a white border instead of an ambiguous black screen. Hold **KEY1** to show
+that grid directly from the VGA timing domain at any time; release it to return
+to PPU output. This direct path verifies the clock, sync, pins and palette even
+when the FIFO/SDRAM framebuffer has not started. The normal PPU image continues
+to pass through the FIFO, SDRAM, scanline caches and palette conversion.
 
 The cartridge, controller and external PPU-memory buses are still unpopulated:
 the CPU follows its open-bus reset vector and PPU memory reads zero. Therefore

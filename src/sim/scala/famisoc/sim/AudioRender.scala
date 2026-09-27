@@ -161,6 +161,7 @@ object AudioRender extends ChiselSim {
     val count = if (args.length > 1) args(1).toInt else 48000
     val stem = if (args.length > 2) args(2) else if (args.isEmpty) "generated/audio/apu-demo" else "generated/audio/trace"
     simulate(new AudioHarness, settings = AudioSimulation.settings[AudioHarness]) { dut =>
+      dut.io.dma.accept.poke(false); dut.io.dma.data.poke(0)
       AudioRendering.render(dut, events, count, Paths.get(stem))
     }
   }

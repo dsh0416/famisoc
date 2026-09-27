@@ -13,6 +13,7 @@ class CoreBench(val dut: ObservedApu) extends PeekPokeAPI {
   def until(target: Int): Unit = { val n = target - cycle; require(n >= 0); run(n) }
   def reset(): Unit = {
     dut.io.cpuEnable.poke(true)
+    dut.io.dma.accept.poke(false); dut.io.dma.data.poke(0)
     dut.io.bus.write.poke(false); dut.io.bus.read.poke(false)
     dut.io.bus.address.poke(0); dut.io.bus.writeData.poke(0)
     dut.reset.poke(true); run(2); dut.reset.poke(false)

@@ -3,7 +3,7 @@ package famisoc.sim
 import chisel3._
 import chisel3.util._
 import famisoc.apu.{ApuCore, NonlinearMixer}
-import famisoc.cpu.{Cpu6502, OamDma}
+import famisoc.cpu.{Cpu6502, CpuDma}
 import famisoc.ppu.PpuCore
 
 /** Native interactive model. ROM initialization is performed while reset is held.
@@ -29,6 +29,8 @@ class NativeConsole extends Module {
   val cpuState = IO(Output(UInt(48.W)))
   val inspectAddress = IO(Input(UInt(14.W)))
   val inspectData = IO(Output(UInt(8.W)))
+  val inspectCpuAddress = IO(Input(UInt(11.W)))
+  val inspectCpuData = IO(Output(UInt(8.W)))
   val ppuState = IO(Output(UInt(64.W)))
   val jammed = IO(Output(Bool()))
   val frames = IO(Output(UInt(32.W)))
@@ -41,40 +43,29 @@ class NativeConsole extends Module {
   val cpuPhase = RegInit(0.U(2.W))
   cpuPhase := Mux(cpuPhase === 2.U, 0.U, cpuPhase + 1.U)
   val cpuEnable = cpuPhase === 2.U && !reset.asBool
-  val cpu = Module(new Cpu6502); val dma = Module(new OamDma); val bus = Module(new FastCpuBus)
+  val cpu = Module(new Cpu6502); val dma = Module(new CpuDma); val bus = Module(new FastCpuBus(inspector = true, dmaDecoder = true))
+  bus.io.inspectAddress.get := inspectCpuAddress
+  inspectCpuData := bus.io.inspectData.get
   val apu = Module(new ApuCore); val mixer = Module(new NonlinearMixer); val ppu = Module(new PpuCore(inspector = true))
   val cycleOdd = RegInit(false.B)
   when(cpuEnable) { cycleOdd := !cycleOdd }
-  val dmaOwnsBus = dma.io.active
   bus.io.cpuEnable := cpuEnable
-  bus.io.cpu.valid := Mux(dmaOwnsBus, dma.io.bus.valid, cpu.io.bus.valid)
-  bus.io.cpu.write := Mux(dmaOwnsBus, dma.io.bus.write, cpu.io.bus.write)
-  bus.io.cpu.address := Mux(dmaOwnsBus, dma.io.bus.address, cpu.io.bus.address)
-  bus.io.cpu.writeData := Mux(dmaOwnsBus, dma.io.bus.writeData, cpu.io.bus.writeData)
-  cpu.io.bus.readData := bus.io.cpu.readData
-  cpu.io.bus.prepare := bus.io.cpu.prepare && !dmaOwnsBus
-  cpu.io.bus.accept := bus.io.cpu.accept && !dmaOwnsBus
-  dma.io.bus.readData := bus.io.cpu.readData
-  dma.io.bus.prepare := bus.io.cpu.prepare && dmaOwnsBus
-  dma.io.bus.accept := bus.io.cpu.accept && dmaOwnsBus
-  dma.io.start := bus.io.oamDmaWrite; dma.io.page := bus.io.oamDmaPage
-  dma.io.cpuCycleOdd := cycleOdd; dma.io.haltAddress := cpu.io.bus.address
+  bus.io.cpuPrepare := cpuPhase === 0.U && !reset.asBool
+  dma.io.cpu <> cpu.io.bus; bus.io.cpu <> dma.io.bus
+  cpu.io.dmaHalt := dma.io.active
+  bus.io.rawCpuAddress.get := cpu.io.bus.address
+  dma.io.oamReadData := bus.io.dmaReadData
+  dma.io.dmc <> apu.io.dma
+  dma.io.cpuEnable := cpuEnable; dma.io.putCycle := cycleOdd
+  dma.io.oamStart := bus.io.oamDmaWrite; dma.io.oamPage := bus.io.oamDmaPage
   cpu.io.irq := apu.io.irq; cpu.io.nmi := ppu.io.nmi
   bus.io.apu <> apu.io.bus; apu.io.cpuEnable := cpuEnable
   ppu.io.cpu <> bus.io.ppu; ppu.io.enable := !reset.asBool
 
-  val strobe = RegInit(false.B); val padIndex = RegInit(VecInit(Seq.fill(2)(0.U(4.W))))
-  val padLatch = RegInit(VecInit(Seq.fill(2)(0.U(8.W))))
-  val livePads = VecInit(buttons1, buttons2)
-  val selectedPad = bus.io.controllers.address(0)
-  when(strobe || (bus.io.controllers.write && bus.io.controllers.writeData(0))) {
-    padLatch := livePads
-  }
-  when(bus.io.controllers.write) { strobe := bus.io.controllers.writeData(0); padIndex.foreach(_ := 0.U) }
-  when(bus.io.controllers.read && !strobe && padIndex(selectedPad) < 8.U) { padIndex(selectedPad) := padIndex(selectedPad) + 1.U }
-  bus.io.controllers.readData := Mux(strobe, livePads(selectedPad)(0),
-    Mux(padIndex(selectedPad) === 8.U, true.B, padLatch(selectedPad)(padIndex(selectedPad)(2, 0))))
-  bus.io.controllers.readMask := "h1f".U
+  val controllers = Module(new famisoc.bus.ControllerPorts)
+  controllers.io.bus <> bus.io.controllers
+  controllers.io.cpuEnable := cpuEnable; controllers.io.putCycle := cycleOdd
+  controllers.io.buttons := VecInit(buttons1, buttons2)
   val rom = Mem(32768, UInt(8.W))
   bus.io.cartridge.readData := rom(Mux(prg32, bus.io.cartridge.address(14, 0), Cat(0.U(1.W), bus.io.cartridge.address(13, 0))))
   bus.io.cartridge.readMask := Mux(bus.io.cartridge.address >= "h8000".U, "hff".U, 0.U)

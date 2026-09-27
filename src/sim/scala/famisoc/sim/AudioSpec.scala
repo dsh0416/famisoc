@@ -8,6 +8,7 @@ import org.scalatest.flatspec.AnyFlatSpec
 class AudioSpec extends AnyFlatSpec with ChiselSim {
   "Integrated APU audio" should "render the demo and replay cycle-stamped register events" in {
     simulate(new AudioHarness, settings = AudioSimulation.settings[AudioHarness]) { dut =>
+      dut.io.dma.accept.poke(false); dut.io.dma.data.poke(0)
       val demo = AudioRendering.render(dut, BusEvents.demo, 48000, Paths.get("generated/audio/apu-demo"))
       assert(demo.exists(_ != 0), "silent demo")
       assert(!demo.exists(s => s == Short.MinValue || s == Short.MaxValue), "clipped demo")

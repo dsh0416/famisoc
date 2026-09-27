@@ -41,11 +41,10 @@ Zig 通过 C ABI 批量推进 Verilator 共享库，负责 ROM 校验、会话�
 1. 工程初始化：固定工具链，编译、elaboration、RTL 生成及基础时序仿真。
 2. APU 与总线：四声道、frame sequencer、状态/IRQ、非线性混音及 48 kHz PCM；
    已接入 CPU 总线、RAM 镜像和外设预留端口。详见 [APU](apu.md) 与 [总线](bus.md)。
-3. CPU：官方指令、IRQ/NMI/RESET、逐周期总线和 OAM DMA 仲裁；
-   非官方 opcode 除 KIL 外暂按 NOP 处理，后续再按测试 ROM 补齐。
-4. PPU 与 DMC（当前）：PPU 寄存器、背景逐 dot 取数/滚动、每扫描线 8 个精灵的选择/取数/合成、vblank/NMI、奇数帧和 256×240 像素输出已完成；下一步接入 DMC 播放和 DMA。
+3. CPU：官方与非官方指令、IRQ/NMI/RESET、逐周期总线和 OAM/DMC DMA 仲裁。
+4. PPU 与 DMC：PPU 寄存器、背景逐 dot 取数/滚动、主/次级 OAM 评估和精灵合成、vblank/NMI、奇数帧和 256×240 像素输出；DMC 播放、DMA、循环和 IRQ 已接入。
 5. 整合：NROM 卡带、RAM、手柄，运行测试 ROM 并与参考逐周期 trace 对照。
 6. FPGA：AX4010 已有完整 CPU/APU 综合工程；后续连接实际视频/音频输出并扩展 mapper。
 
 仓库不附带游戏 ROM。当前验证包括时钟、总线译码与 APU 集成、APU 定向周期测试、PCM 采样率与频带检查，
-尚未运行完整 APU 测试 ROM 或对照真实板卡录音，不代表整机兼容性已经通过。
+另有 [AccuracyCoin 测试 ROM 回归](accuracycoin.md)。尚未对照真实板卡录音，不代表整机兼容性已经通过。
