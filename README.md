@@ -70,7 +70,7 @@ Maven 版本范围也可能包含预发布版本：当前库锁解析到 ScalaTe
 | `mise run audio` | 单独渲染 1 秒 APU WAV 示例 |
 | `mise run audio:device` | 用 SDL3 AudioStream 播放设备测试音 |
 | `mise run sim:rom-audio` | 验证 NROM 启动、严格音频路径及快速 CPU/APU/PPU → PCM/帧链路 |
-| `mise run simulator` | 原生 Zig + SDL3 simulator，菜单栏加载 ROM、显示帧并播放音频 |
+| `mise run native:run` / `mise run simulator` | 启动 NROM 实时模拟器，菜单栏加载 ROM、显示帧并播放音频 |
 | `mise run bootrom:build` | 构建同仓库维护的 cc65＋汇编 NROM-128 启动固件 |
 | `mise run bootrom:run` | 在项目模拟器中运行 Boot ROM 菜单 |
 | `mise run bootrom:test` | 验证固件镜像、PPU 像素、菜单输入和复位 |
@@ -99,9 +99,9 @@ PCM 使用同步分 bank 系数 ROM 和循环历史 RAM，非线性混音器也�
 
 原生构建先运行 `mise run native:prepare`；Windows 需要 Visual Studio C++ 工作负载和 Windows SDK。
 按 **F1** 可打开独立 CPU/PPU 寄存器与 VRAM 窗口，查看图案表、名称表和调色板。
-回归与基准入口为 `native:test`、`native:reference`、`native:compare`、`native:bench`。详见 [原生 simulator](docs/simulator-video.md)。
+使用 `mise run native:run -- --rom path/to/game.nes` 实时运行 NROM。默认后端保留 CPU/APU/DMA 的 RTL，以逐 dot 的 C++ PPU 生成画面。`simulator` 和 `native:realtime:run` 是同一启动任务的别名。见[实时后端与验证](docs/simulator-video.md#nrom-实时后端)。
+使用 `mise run native:rtl:run` 启动整机 RTL。整机回归与基准入口为 `native:test`、`native:reference`、`native:compare`、`native:bench`。详见[原生模拟器](docs/simulator-video.md)。
 可用 `mise run native:split:run -- --rom path/to/game.nes` 试运行双线程 CPU/PPU 分区模型，见[分区原型与差分基准](docs/simulator-video.md#cpuppu-分区实验)。
-实时运行 NROM 可用 `mise run native:realtime:run -- --rom path/to/game.nes`。该后端保留 CPU/APU/DMA 的 RTL，以逐 dot 的 C++ PPU 生成画面。见[实时后端与验证](docs/simulator-video.md#nrom-实时后端)。
 
 可用 `mise run accuracycoin:test` 对原生 RTL 模拟器运行固定版本的 AccuracyCoin，
 自动保存逐页判定、错误码与截图。使用方法及测试范围见 [AccuracyCoin 准确性测试](docs/accuracycoin.md)。

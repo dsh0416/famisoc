@@ -40,17 +40,17 @@ DRAW 不计为通过，也不参与门禁。
 超时仅表示在给定预算内未完成，不等价于 ROM 返回 FAIL。
 部分通过行为的蓝色变体编号通过精灵显示，JSON 不解码它们，需查看截图。
 
-此入口使用桌面模拟器的 `NativeConsole`：CPU/APU/PPU 来自 RTL，每 PPU dot 推进一个仿真时钟，
+`accuracycoin:test` 使用整机模型 `NativeConsole`，其中 CPU/APU/PPU 来自 RTL，每 PPU dot 推进一个仿真时钟，
 CPU RAM 使用模拟用异步接口。结果不代表严格主时钟、FPGA 同步总线或 AX4010 实板已通过。
 CPU 已实现非官方指令及其总线访问，APU 包含 DMC 播放、取数、IRQ 和与 OAM DMA 的仲裁。
 PPU 包含逐 dot 的主/次级 OAM 评估、取数地址锁存、渲染期间寄存器访问及 NMI 时序。
 这些实现仍需通过下方的可复现测试评估；测试通过不等于覆盖了所有芯片行为。
 
-交互查看原始 ROM：
+在同一整机 RTL 后端交互查看原始 ROM。
 
 ```text
 mise run accuracycoin:fetch
-mise run simulator -- --rom build/accuracycoin/AccuracyCoin.nes
+mise run native:rtl:run -- --rom build/accuracycoin/AccuracyCoin.nes
 ```
 
 方向键移动；Z = A（运行一项或整页），X = B（标记跳过），Enter = Start（在页标题运行全部），右 Shift = Select（调试信息）。

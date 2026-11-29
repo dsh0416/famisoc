@@ -20,13 +20,14 @@ mise tasks deps update
 | `rtl:check` | 在一次 sbt 会话中检查锁、编译、测试并生成 RTL |
 | `sim:*` | Scala/ChiselSim 回归及音频生成 |
 | `native:build:base` | `native:prepare` 与 `native:rtl` → `native:model` → `native:app` |
-| `native:build` | baseline → `native:pgo`（训练或命中缓存） |
+| `native:build` | 整机 RTL → `native:pgo`（训练或命中缓存） |
 | `native:test` | 原生构建和独立 `native:smoke` → Zig/模型回归 |
-| `native:run` | 原生构建 → 启动模拟器，透传 CLI 参数 |
+| `native:run`（别名 `simulator`、`native:realtime:run`） | `native:realtime:pgo` → 启动 NROM 实时模拟器，透传 CLI 参数 |
+| `native:rtl:run` | `native:build` → 启动整机 RTL 模拟器 |
 | `native:compare` | 原生构建和 `native:reference` → 差分比较 |
-| `native:bench` | 原生构建 → 基准测试 |
+| `native:bench` | `native:build` → 整机 RTL 基准测试 |
 | `bootrom:build` | `bootrom:runtime` → 编译并验证 NROM 镜像 |
-| `bootrom:test` / `bootrom:run` | 固件和原生模型构建 → 验证或运行 |
+| `bootrom:test` / `bootrom:run` | 固件和整机 RTL 模型构建 → 验证或运行 |
 | `fpga:ax4010:test` | 三组时钟比例下的 VGA/SDRAM 回归 |
 | `cpu:vectors:import` | 重新提取固定提交的 CPU 向量子集 |
 | `tools:update` | 升级兼容范围内工具 → 两平台锁 → 同步 sbt 版本 → 安装 |
@@ -39,14 +40,15 @@ mise tasks deps update
 
 ```text
 mise run native:run -- --rom "path with spaces/game.nes" --scale 3
+mise run native:run -- --benchmark --rom "game.nes" --warmup 2 --seconds 10 --repeat 3
 mise run native:bench -- --rom "game.nes" --desktop
 mise run native:build:base
 mise run native:bench:existing
 ```
 
-`native:bench:existing` 和 `native:compare:existing` 明确复用现有产物，不构建。
-模型线程数由环境变量 `FAMISOC_MODEL_THREADS`（1–8，默认 1）统一传入全部依赖；
-不在顶层任务参数与子任务之间重复维护。Windows 需要 Visual Studio C++ 工作负载和 SDK；
+`native:bench:existing` 和 `native:compare:existing` 复用已安装的整机 RTL 产物。
+实时启动任务默认设置 `FAMISOC_SPLIT_WORKERS=2`，每个 Verilator 模型使用一个线程。整机 RTL 的模型线程数由 `FAMISOC_MODEL_THREADS` 设置（1–8，默认 1）。
+Windows 需要 Visual Studio C++ 工作负载和 SDK；
 Linux 需要 C/C++、make、flex/bison 以及 SDL 的系统开发库。AX4010 测试在 Windows
 通过 WSL 执行同一份 Python 文件，WSL 需安装 Python 3 和 Verilator/g++/make。
 

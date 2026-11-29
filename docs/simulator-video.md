@@ -1,6 +1,6 @@
 # 原生 Simulator
 
-`mise run simulator` 使用 **Zig + SDL3 + Verilator**，在运行时加载 ROM，由 Chisel 生成的 RTL 执行 CPU/APU/PPU。另有面向 NROM 游戏的可选[实时后端](#nrom-实时后端)。
+`mise run native:run` 默认启动 NROM 实时后端，使用 Zig + SDL3 前端，由 Verilator 运行 CPU/APU/DMA 的 RTL，由 C++ PPU 逐 dot 生成画面。`mise run simulator` 和 `mise run native:realtime:run` 启动同一后端。整机 RTL 可用 `mise run native:rtl:run` 启动。
 Windows 从 RTL 生成、C++ 模型编译到窗口与音频播放全部原生运行，不依赖 WSL 或后台 JVM。
 Scala/ChiselSim 硬件回归及离线 `RomAudio` 工具保留；它们的依赖与原生桌面运行时分开。
 
@@ -27,7 +27,7 @@ mise run native:run -- --rom 'Z:\nes\Donkey Kong (Japan).nes'
 mise run native:run -- --rom 'build/roms/test.nes' --seconds 1 --exit-when-done
 ```
 
-已构建的程序位于 `build/native/<platform>/app/bin/famisoc[.exe]`，可直接运行。
+实时启动任务运行 `build/native/<platform>/realtime-pgo-app/bin/famisoc[.exe]`。直接运行该程序时，将环境变量 `FAMISOC_SPLIT_WORKERS` 设为 `2` 可复现 mise 默认的双线程配置。整机 RTL 程序位于 `build/native/<platform>/app/bin/famisoc[.exe]`。
 它不启动 sbt、Java、Verilator 或 WSL；这些工具只在构建时使用。保留同目录模型动态库和 SDL3 运行库。
 Linux 构建产物使用本地依赖安装前缀的 rpath；移动整个构建目录后需重建，不是独立发行包。
 
@@ -57,18 +57,17 @@ Linux 构建产物使用本地依赖安装前缀的 rpath；移动整个构建�
 关闭窗口后不再请求周期采集；会话结束时保留最终快照。关闭调试窗口不会停止游戏，切换 ROM 会清除旧快照。
 
 默认持续运行，`--seconds 0` 不设上限；有限时长范围为 `(0,120]`。
-`--scale` 为 1..8，默认 3；`--verilator-threads` 为 1..8，默认 1。
-线程数属于模型构建配置，环境变量 `FAMISOC_MODEL_THREADS`（1–8，默认 1）传给 mise 的全部构建步骤；直接执行二进制时参数必须与已构建模型一致。
+`--scale` 为 1..8，默认 3。实时后端的 Verilator 模型使用一个线程，`FAMISOC_SPLIT_WORKERS` 控制 CPU 与 PPU 是否分开执行。整机 RTL 的构建线程数由 `FAMISOC_MODEL_THREADS` 设置（1–8，默认 1），直接运行整机程序时，`--verilator-threads` 须与构建值相同。
 模拟器支持第一手柄键盘输入，模型接口也可注入第二手柄。DMC 播放/DMA 已接入共享 RTL；
 板级手柄接线和更多 mapper 仍待实现。
 
 ## 数据路径
 
-`NativeConsole` 保留快速 harness 的每 PPU dot 一个时钟、每三个 dot 一个 CPU/APU 周期以及仿真异步 RAM 语义。
+整机 RTL 模型 `NativeConsole` 保留快速 harness 的每 PPU dot 一个时钟、每三个 dot 一个 CPU/APU 周期以及仿真异步 RAM 语义。
 ROM 大小与镜像方式为运行时配置，PRG/CHR 通过复位期间的初始化端口写入。
 严格主时钟和 FPGA FIR 回归仍走原有 harness。
 
-Zig 工作线程通过薄 C ABI 调用 Verilator 模型，每次最多推进 4096 dots，并在完整帧结束处返回。
+Zig 工作线程通过同一 C ABI 调用所选后端，每次最多推进 4096 dots，并在完整帧结束处返回。
 模型输出原始 9-bit 调色板/emphasis 像素与 box-filter sum/count；Zig 完成调色板转换、90 Hz DC blocker 和 16-bit PCM 量化。
 C++ 捕获与旧 RTL 写文件模块相同的上升沿前信号。动态库边界不交换 C++ 对象、异常或分配器所有权。
 
@@ -96,7 +95,7 @@ mise run native:bench
 `video:device` 使用真实 SDL3 renderer 读回验证颜色、原点、棋盘最近邻、黑边、重绘、调整大小、菜单及关闭重开，另写 `native-video-smoke.png`。
 单独图案模式可直接执行 `famisoc --video-test --frames 120 --screenshot display.png`。
 
-基准默认采用原创背景渲染 ROM、ReleaseFast、单模型线程、关闭 trace，预热 2 秒模拟时间后测量 10 秒，重复三次。
+`native:bench` 测量整机 RTL，默认采用原创背景渲染 ROM、ReleaseFast、单模型线程、关闭 trace，预热 2 秒模拟时间后测量 10 秒，重复三次。要测日常启动的实时后端，使用 `mise run native:run -- --benchmark --rom path/to/game.nes --warmup 2 --seconds 10 --repeat 3`。
 
 原生 simulator 模型默认使用 Verilator `-O3 --x-assign fast --x-initial fast --no-assert`，
 Release 动态库开启 CMake IPO/LTO（MSVC `/GL` 与链接时代码生成，GCC `-flto`）。
@@ -106,11 +105,11 @@ Scala/ChiselSim 回归及最小工具链 smoke 的选项不受影响。
 手动 CMake 对照构建可设置 `-DSIMULATOR_FAST_MODEL=OFF -DSIMULATOR_LTO=OFF` 恢复此前的模型选项；
 两个开关可独立使用。LTO 能力检查失败会中止配置，不会静默降级。
 
-`mise run simulator`、`native:build` 和 `native:pgo` 默认执行或复用 PGO：先生成带采集代码的模型，
+实时后端通过 `native:realtime:pgo` 训练，整机 RTL 通过 `native:pgo` 训练。两者都先生成带采集代码的模型，
 运行会话自测、1 秒背景 ROM 和四组各 1 秒的 sprite ROM，再构建使用 profile 的 Release 模型。
 Windows 使用 MSVC `/FASTGENPROFILE:COUNTER64` → `/USEPROFILE`，Linux 使用 GCC `-fprofile-generate` → `-fprofile-use`。
 训练不需要显示或音频设备。首次训练增加构建时间，之后按工具链、源文件、RTL 和模型线程数缓存；
-缓存位于 `build/native/<platform>/pgo/`，不会提交或跨平台复用。
+实时后端的缓存位于 `build/native/<platform>/realtime-pgo/`，整机 RTL 的缓存位于 `build/native/<platform>/pgo/`。
 profile 缺失、GCC profile 不匹配或训练失败会中止，不会静默回退。
 需要无 PGO 对照时运行 `mise run native:build:base`，随后使用 `native:bench:existing` 运行基准。
 手动 CMake PGO 使用 `SIMULATOR_PGO=GENERATE/USE` 和 `SIMULATOR_PROFILE_DIR`，两阶段须使用同一构建目录。
@@ -183,14 +182,14 @@ PPU 工作线程的计算与这些主线程时间重叠。表中的吞吐来自�
 ## NROM 实时后端
 
 ```sh
-mise run native:realtime:run -- --rom path/to/game.nes
+mise run native:run -- --rom path/to/game.nes
 ```
 
 这个入口默认使用两个工作线程和本机训练的 PGO。CPU、APU、OAM/DMC DMA 运行分区 RTL，PPU 使用与 `SplitPpuConsole` 相同端口的 C++ 实现。PPU 每个 dot 推进一次，包含背景和精灵取数、OAM 评估、寄存器副作用、vblank 和 NMI。每个像素和每个 48 kHz PCM 样本都通过原有桌面前端输出。模型支持当前 NROM 的 16/32 KiB PRG、8 KiB CHR ROM 和水平/垂直镜像。修改 Chisel PPU 时应运行下方的端口差分。
 
 两种分区后端共享 CPU 优化。CPU 相位为零、NMI 已稳定、当前周期不访问 PPU，且本批还剩至少三个 dot 时，CPU、APU 和 DMA 在一次 RTL 上升沿完成一个 CPU 周期。遇到 PPU MMIO、NMI 等同步边界时，执行器回到逐 dot 推进。采样保留原有的非线性混音表和 CPU 周期。对于已验证的 Verilator 单上升沿模型，Release 构建直接调用生成的时序更新函数，仅在输入变化时重新计算组合逻辑。完整 RTL 的 PPU 还有一条总线空闲时的专用路径。生成代码签名发生变化会自动使用 Verilator 的 `eval()`。
 
-需要 CPU 和 PPU 均运行 Verilator 时，用 `mise run native:split:run:pgo -- --rom path/to/game.nes`。两种后端各自训练和缓存。可将 `FAMISOC_SPLIT_WORKERS` 设为 `1` 做单线程差分，将 `FAMISOC_SPLIT_CPU_FOLD` 设为 `0` 检查 CPU 的逐 dot 时序。手动配置 CMake 时可以设置 `SIMULATOR_DIRECT_CLOCK=OFF` 使用常规时钟求值。
+需要 CPU 和 PPU 分属两个 Verilator 模型时，用 `mise run native:split:run:pgo -- --rom path/to/game.nes`，该分区 RTL 的 PGO 缓存位于 `build/native/<platform>/split-pgo/`。两种分区后端均可将 `FAMISOC_SPLIT_WORKERS` 设为 `1` 做单线程差分，将 `FAMISOC_SPLIT_CPU_FOLD` 设为 `0` 检查 CPU 的逐 dot 时序。手动配置 CMake 时可以设置 `SIMULATOR_DIRECT_CLOCK=OFF` 使用常规时钟求值。
 
 以下命令在 Windows 上复现 PPU 端口差分、整机差分和桌面计时。
 
@@ -203,7 +202,7 @@ mise run native:realtime:pgo
 mise exec -- python scripts/native-split-compare.py --split build/native/windows-x64/realtime-pgo-app/bin/famisoc_model_split.dll
 $env:FAMISOC_SPLIT_WORKERS = "2"
 mise exec -- python scripts/accuracycoin.py --model build/native/windows-x64/realtime-pgo-app/bin/famisoc_model_split.dll --output build/native/realtime-accuracy --require-pass
-mise run native:realtime:run -- --benchmark --desktop --rom path/to/game.nes --warmup 2 --seconds 10 --repeat 3
+mise run native:run -- --benchmark --desktop --rom path/to/game.nes --warmup 2 --seconds 10 --repeat 3
 ```
 
 端口检查器可接受一个正整数种子，默认比较上电状态、首次复位前的寄存器读取，以及 240 万个 dot 的高、低时钟电平。传入 `--benchmark` 可比较 PPU 自身的有渲染吞吐和像素校验值。整机差分另行核对 CPU 状态、帧像素、PCM、APU 写入周期、RAM、VRAM 和 NMI 的精确 dot。给整机差分脚本添加 `--benchmark --benchmark-stress` 可测连续读取 PPU 寄存器与反复开关 NMI 的负载。

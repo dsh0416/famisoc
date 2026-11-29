@@ -144,8 +144,9 @@ description = "Train or restore the split simulator with the native PPU"
 depends = ["native:realtime:app"]
 run = "python scripts/native_pgo.py --software-ppu"
 
-[tasks."native:realtime:run"]
-description = "Run the PGO-optimized simulator with the native PPU"
+[tasks."native:run"]
+alias = ["simulator", "native:realtime:run"]
+description = "Open the real-time NROM simulator with the native PPU"
 depends = ["native:realtime:pgo"]
 run = "python scripts/native.py realtime-pgo-run"
 
@@ -164,7 +165,7 @@ depends = ["native:app"]
 run = "python scripts/native_pgo.py"
 
 [tasks."native:build"]
-description = "Build the simulator with PGO"
+description = "Build the monolithic RTL simulator with PGO"
 depends = ["native:pgo"]
 
 [tasks."native:test"]
@@ -172,9 +173,8 @@ description = "Native toolchain smoke, Zig tests and model integration"
 depends = ["native:smoke", "native:build"]
 run = "python scripts/native.py test"
 
-[tasks."native:run"]
-alias = "simulator"
-description = "Open the simulator; forwards CLI arguments"
+[tasks."native:rtl:run"]
+description = "Open the simulator with the monolithic Verilator model"
 depends = ["native:build"]
 run = "python scripts/native.py run"
 
@@ -193,7 +193,7 @@ description = "Compare existing executable/reference artifacts"
 run = "python scripts/native.py compare"
 
 [tasks."native:bench"]
-description = "Build then benchmark: 2s warmup, three 10s runs"
+description = "Benchmark the monolithic RTL model with 2s warmup and three 10s runs"
 depends = ["native:build"]
 run = "python scripts/native.py bench"
 
