@@ -231,6 +231,8 @@ def main():
     parser.add_argument("--check-rom", type=Path, action="append", default=[],
                         help="Also verify this ROM during differential checks")
     parser.add_argument("--benchmark", action="store_true")
+    parser.add_argument("--benchmark-stress", action="store_true",
+                        help="Also time the register-polling and NMI-toggle ROMs")
     parser.add_argument("--pgo-baseline", type=Path,
                         help="Include a separate PGO production reference in timings")
     parser.add_argument("--warmup", type=float, default=2)
@@ -242,6 +244,8 @@ def main():
         parser.error("--warmup must be in 0..120, --seconds in (0,120] and --repeat in 1..10")
     if args.pgo_baseline and not args.benchmark:
         parser.error("--pgo-baseline requires --benchmark")
+    if args.benchmark_stress and not args.benchmark:
+        parser.error("--benchmark-stress requires --benchmark")
     model_hashes = dict(mono=file_hash(args.baseline), split=file_hash(args.split))
     if model_hashes["mono"] == model_hashes["split"]:
         parser.error("--baseline and --split identify the same library")
@@ -287,7 +291,8 @@ def main():
                 backends.append((name, stage(work / name, args.executable.resolve(), args.pgo_baseline.resolve(), 1)))
                 report["model_sha256"][name] = file_hash(args.pgo_baseline)
             report.update(warmup=args.warmup, seconds=args.seconds, repeat=args.repeat)
-            for row in benchmark(backends, roms, args):
+            timed_roms = [*roms, stress, toggle] if args.benchmark_stress else roms
+            for row in benchmark(backends, timed_roms, args):
                 report["benchmarks"].append(row)
                 save_report(args.output, report)
         report["complete"] = True

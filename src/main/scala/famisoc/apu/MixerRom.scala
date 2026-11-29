@@ -2,11 +2,11 @@ package famisoc.apu
 
 import chisel3._
 
-/** One-clock nonlinear lookup. Embed the constants in the generated RTL so
-  * native models do not need initialization files on the elaboration host.
-  * The small pulse table stays in logic; only TND uses embedded block RAM.
+/** Nonlinear lookup with embedded constants. Hardware clocks the outputs
+  * to infer a TND block RAM; the folded native CPU reads both tables directly.
   */
-private[apu] class MixerRom extends ExtModule {
+private[apu] class MixerRom(combinational: Boolean = false) extends ExtModule {
+  override def desiredName: String = if (combinational) "NativeCombinationalMixerRom" else "MixerRom"
   val io = FlatIO(new Bundle {
     val clock = Input(Clock())
     val pulseAddress = Input(UInt(5.W))
@@ -24,8 +24,18 @@ private[apu] class MixerRom extends ExtModule {
     s"    tnd_rom[$index] = 16'd$value;"
   }.mkString("\n")
 
-  setInline("MixerRom.sv", s"""
-    |module MixerRom (
+  private val lookup = if (combinational) {
+    """  assign pulse = pulse_rom[pulseAddress];
+      |  assign tnd = tnd_rom[tndAddress];""".stripMargin
+  } else {
+    """  always @(posedge clock) begin
+      |    pulse <= pulse_rom[pulseAddress];
+      |    tnd <= tnd_rom[tndAddress];
+      |  end""".stripMargin
+  }
+
+  setInline(s"$desiredName.sv", s"""
+    |module $desiredName (
     |  input wire clock,
     |  input wire [4:0] pulseAddress,
     |  input wire [9:0] tndAddress,
@@ -38,10 +48,7 @@ private[apu] class MixerRom extends ExtModule {
     |$pulseInit
     |$tndInit
     |  end
-    |  always @(posedge clock) begin
-    |    pulse <= pulse_rom[pulseAddress];
-    |    tnd <= tnd_rom[tndAddress];
-    |  end
+    |$lookup
     |endmodule
     |""".stripMargin)
 }

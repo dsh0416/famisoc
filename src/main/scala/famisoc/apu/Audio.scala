@@ -50,10 +50,10 @@ object AudioTables {
   val highPassAlpha = math.round(math.exp(-2 * math.Pi * 90.0 / 48000) * (1 << 20)).toInt
 }
 
-/** Nonlinear DAC model with one-clock lookup latency and positive Q15 output.
-  * The first non-reset clock captures a valid level; reset-visible output is zero.
+/** Nonlinear DAC model with positive Q15 output. Hardware captures the level
+  * in one clock; the folded native CPU reads the same lookup combinationally.
   */
-class NonlinearMixer extends Module {
+class NonlinearMixer(combinational: Boolean = false) extends Module {
   val io = IO(new Bundle {
     val pulse1 = Input(UInt(4.W))
     val pulse2 = Input(UInt(4.W))
@@ -64,11 +64,11 @@ class NonlinearMixer extends Module {
   })
   val tndIndex = (io.triangle * AudioTables.triangleWeight.U +&
     io.noise * AudioTables.noiseWeight.U +& io.dmc * AudioTables.dmcWeight.U)(9, 0)
-  val rom = Module(new MixerRom)
+  val rom = Module(new MixerRom(combinational))
   rom.io.clock := clock
   rom.io.pulseAddress := io.pulse1 +& io.pulse2
   rom.io.tndAddress := tndIndex
-  val initialized = RegNext(true.B, false.B)
+  val initialized = if (combinational) true.B else RegNext(true.B, false.B)
   io.level := Mux(reset.asBool || !initialized, 0.U, rom.io.pulse +& rom.io.tnd)
 }
 

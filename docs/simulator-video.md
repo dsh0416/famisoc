@@ -1,6 +1,6 @@
 # 原生 Simulator
 
-交互 simulator 使用 **Zig + SDL3 + Verilator**：ROM 在运行时加载，CPU/APU/PPU 仍执行 Chisel 生成的 RTL。
+`mise run simulator` 使用 **Zig + SDL3 + Verilator**，在运行时加载 ROM，由 Chisel 生成的 RTL 执行 CPU/APU/PPU。另有面向 NROM 游戏的可选[实时后端](#nrom-实时后端)。
 Windows 从 RTL 生成、C++ 模型编译到窗口与音频播放全部原生运行，不依赖 WSL 或后台 JVM。
 Scala/ChiselSim 硬件回归及离线 `RomAudio` 工具保留；它们的依赖与原生桌面运行时分开。
 
@@ -123,7 +123,7 @@ mise run native:bench:existing -- --desktop
 报告包括工具/CPU/ROM CRC、模拟时间、墙钟时间、实时倍率、模型/PCM/帧处理时间、帧耗时分位数及音频欠载。
 构建与 ROM 初始化时间单独报告，不计入稳定模拟吞吐；桌面基准包含节流和音频背压。
 旧文件流工作线程只作为 `LegacySimulatorBenchmark` 性能参考保留，已经不再连接桌面入口。
-本轮交付迁移与可复现测量；1× 实时性能仍需要依据实测瓶颈推进后续优化。
+2026-09-08 的整机 RTL 基线低于 1×。后续 NROM 游戏的结果见[实时后端](#nrom-实时后端)。
 本机三次实测、旧路径对照及待人工验收项见 [2026-09-08 基准报告](native-benchmark-2026-09-08.md)。
 模型内部热点、编译选项 A/B 和 VRAM 快照成本见 [2026-09-09 profiling 报告](native-profile-2026-09-09.md)，其中包含复现命令与原始数值。
 CPU 解码、PPU 表示、编译参数与 PGO 的分阶段结果见 [实现和对照验证](native-optimization-2026-09-09.md)。
@@ -131,13 +131,13 @@ CPU 解码、PPU 表示、编译参数与 PGO 的分阶段结果见 [实现和�
 ### CPU/PPU 分区实验
 
 实验后端把 CPU、APU、DMC/OAM DMA、CPU RAM 和 PRG 放在一个 Verilator 模型，
-PPU、CHR 和 CIRAM 放在另一个。两个模型都执行每个 PPU dot，CPU 保留三个 dot 一次的总线周期和逐 dot 的 NMI 边沿捕获。
+PPU、CHR 和 CIRAM 放在另一个。两边按 PPU dot 对齐，CPU 保留三个 dot 一次的总线周期和逐 dot 的 NMI 边沿捕获。
 CPU 按最多 256 dots 一块记录 PPU 总线事件，包括开始相位、完成相位、地址和数据。
 双线程模式下，CPU 生成下一块时，PPU 可以在常驻工作线程上消费上一块；两块缓存限制了超前距离。
 OAM DMA 的每个写入都按原始 dot 重放。
 
 CPU 需要 PPU 读值时，两侧先追到同一 dot，再取上升沿前的返回值。
-`$2000` 写和 `$2002` 读开始可能改变 NMI，双方共同推进敏感相位及随后的两级延迟。
+vblank 期间，`$2000` 写和 `$2002` 读开始可能改变 NMI，双方共同推进敏感相位及随后的两级延迟。可见区和第 240 条扫描线的 vblank 与延迟位均为零，此处按原始 dot 回放这些事件。
 第 241 和 261 条扫描线逐 dot 协同执行，覆盖 vblank 转换和奇数帧跳点。
 批次在最后一个可见像素处截止，返回调用方时两边已经对齐，因此输入、部分帧、停机和调试快照继续沿用现有 C ABI。
 这些同步边界适用于当前 NROM 接线。加入能观察 PPU 取数并触发 CPU IRQ 的 mapper 时，需要扩展跨模型事件。
@@ -179,3 +179,47 @@ mise exec -- python scripts/native-split-compare.py --benchmark --warmup 0.25 --
 切到双线程后，两个场景均有 93.1% 的 dots 交给 PPU 工作线程。模拟主线程约 81%–82% 的时间推进 CPU 块，
 11%–12% 等待已发出的 PPU 块，约 5% 自行处理尾块或短块，约 1.3% 用于两侧必须在同一 dot 交换信号的计算。
 PPU 工作线程的计算与这些主线程时间重叠。表中的吞吐来自单独的无插桩构建。
+
+## NROM 实时后端
+
+```sh
+mise run native:realtime:run -- --rom path/to/game.nes
+```
+
+这个入口默认使用两个工作线程和本机训练的 PGO。CPU、APU、OAM/DMC DMA 运行分区 RTL，PPU 使用与 `SplitPpuConsole` 相同端口的 C++ 实现。PPU 每个 dot 推进一次，包含背景和精灵取数、OAM 评估、寄存器副作用、vblank 和 NMI。每个像素和每个 48 kHz PCM 样本都通过原有桌面前端输出。模型支持当前 NROM 的 16/32 KiB PRG、8 KiB CHR ROM 和水平/垂直镜像。修改 Chisel PPU 时应运行下方的端口差分。
+
+两种分区后端共享 CPU 优化。CPU 相位为零、NMI 已稳定、当前周期不访问 PPU，且本批还剩至少三个 dot 时，CPU、APU 和 DMA 在一次 RTL 上升沿完成一个 CPU 周期。遇到 PPU MMIO、NMI 等同步边界时，执行器回到逐 dot 推进。采样保留原有的非线性混音表和 CPU 周期。对于已验证的 Verilator 单上升沿模型，Release 构建直接调用生成的时序更新函数，仅在输入变化时重新计算组合逻辑。完整 RTL 的 PPU 还有一条总线空闲时的专用路径。生成代码签名发生变化会自动使用 Verilator 的 `eval()`。
+
+需要 CPU 和 PPU 均运行 Verilator 时，用 `mise run native:split:run:pgo -- --rom path/to/game.nes`。两种后端各自训练和缓存。可将 `FAMISOC_SPLIT_WORKERS` 设为 `1` 做单线程差分，将 `FAMISOC_SPLIT_CPU_FOLD` 设为 `0` 检查 CPU 的逐 dot 时序。手动配置 CMake 时可以设置 `SIMULATOR_DIRECT_CLOCK=OFF` 使用常规时钟求值。
+
+以下命令在 Windows 上复现 PPU 端口差分、整机差分和桌面计时。
+
+```powershell
+mise run native:realtime:app
+cmake --build build/native/windows-x64/realtime-model --config Release --target famisoc_ppu_check
+build/native/windows-x64/realtime-model/Release/famisoc_ppu_check.exe
+mise run native:build:base
+mise run native:realtime:pgo
+mise exec -- python scripts/native-split-compare.py --split build/native/windows-x64/realtime-pgo-app/bin/famisoc_model_split.dll
+$env:FAMISOC_SPLIT_WORKERS = "2"
+mise exec -- python scripts/accuracycoin.py --model build/native/windows-x64/realtime-pgo-app/bin/famisoc_model_split.dll --output build/native/realtime-accuracy --require-pass
+mise run native:realtime:run -- --benchmark --desktop --rom path/to/game.nes --warmup 2 --seconds 10 --repeat 3
+```
+
+端口检查器可接受一个正整数种子，默认比较上电状态、首次复位前的寄存器读取，以及 240 万个 dot 的高、低时钟电平。传入 `--benchmark` 可比较 PPU 自身的有渲染吞吐和像素校验值。整机差分另行核对 CPU 状态、帧像素、PCM、APU 写入周期、RAM、VRAM 和 NMI 的精确 dot。给整机差分脚本添加 `--benchmark --benchmark-stress` 可测连续读取 PPU 寄存器与反复开关 NMI 的负载。
+
+### 2026-11-29 实测
+
+在 Ryzen 9 5950X、Windows 11、MSVC 19.51、Verilator 5.052 上，复用提交 `75d8f0f` 的双线程动态库作为旧版基线。以下三种配置均使用两个工作线程。每轮预热 0.5 模拟秒，再测 2 模拟秒，轮换配置顺序，表内为三轮无设备吞吐的中位数。
+
+| 场景 | 旧双线程 RTL | 新双线程 RTL + PGO | RTL CPU/APU/DMA + C++ PPU + PGO | 相对旧版 |
+| --- | ---: | ---: | ---: | ---: |
+| 背景与 APU 写入 | 0.3504× | 0.5352× | 1.3923× | 3.97 倍 |
+| 8×16 精灵与 OAM DMA | 0.3474× | 0.5227× | 1.3009× | 3.74 倍 |
+| Donkey Kong (Japan) | 0.3497× | 0.5315× | 1.1992× | 3.43 倍 |
+
+另对混合后端各预热 2 模拟秒、计时 10 模拟秒，重复三轮。背景、精灵和 Donkey Kong 的中位数分别为 **1.3889×、1.2855× 和 1.1845×**。每轮均生成 601 帧和 480,000 个 PCM 样本。打开 SDL 窗口与音频设备后，Donkey Kong 三轮为 **0.9999×、1.0000×、0.9999×**，音频欠载均为 0，帧间隔 P95 为 17.58–17.64 ms。
+
+两个专门放大同步开销的 ROM 采用 0.5 秒预热、2 秒计时。反复开关 NMI 的中位数为 1.1798×。连续读取 `$2002/$2007/$2004` 并运行 DMC DMA 时，CPU 需要频繁取得同一 dot 的 PPU 返回值，三轮为 1.0118×、0.9913×、0.9970×。该负载仍处在实时边缘。各轮耗时、帧间隔、样本数和可执行文件、模型与 ROM 的哈希见[原始记录](native-realtime-2026-11-29.json)。
+
+七组 Windows 整机差分和六组 WSL/GCC 整机差分分别验证了两个新后端的单、双线程结果。另以固定的 Start、方向键和 A 键输入回放 Donkey Kong，覆盖标题和第一关画面。600 帧的像素、原始音频、APU 事件、逐批 CPU 状态及最终 CPU RAM 均与整机 RTL 匹配。混合后端运行 AccuracyCoin 全部 22 页，144 项判定通过，另有 5 项 DRAW 信息展示。各页结束的 CPU 周期、帧数和 88 份 RAM、VRAM、截图、菜单文本均与已有整机基线一致。

@@ -17,6 +17,9 @@ APP = NATIVE / "app"
 RTL = NATIVE / "rtl"
 SPLIT_RTL = NATIVE / "rtl-split"
 SPLIT_APP = NATIVE / "split"
+REALTIME_APP = NATIVE / "realtime"
+SPLIT_PGO_APP = NATIVE / "split-pgo-app"
+REALTIME_PGO_APP = NATIVE / "realtime-pgo-app"
 EXE = APP / "bin" / ("famisoc" + SUFFIX)
 THREADS = int(os.environ.get("FAMISOC_MODEL_THREADS", "1"))
 if not 1 <= THREADS <= 8:
@@ -101,22 +104,22 @@ def model():
     cmake_build(ROOT / "native", MODEL, [*options(), f"-DMODEL_THREADS={THREADS}", "-DSIMULATOR_PGO=OFF"])
 
 
-def split_model():
-    cmake_build(ROOT / "native", NATIVE / "split-model",
+def split_model(software_ppu=False):
+    cmake_build(ROOT / "native", NATIVE / ("realtime-model" if software_ppu else "split-model"),
                 [f"-DCMAKE_PREFIX_PATH={PREFIX}", f"-DRTL_DIR={SPLIT_RTL}",
-                 "-DSIMULATOR_SPLIT_MODEL=ON", "-DMODEL_THREADS=1", "-DSIMULATOR_PGO=OFF"],
-                destination=SPLIT_APP)
+                 "-DSIMULATOR_SPLIT_MODEL=ON", "-DMODEL_THREADS=1", "-DSIMULATOR_PGO=OFF",
+                 f"-DSIMULATOR_SOFTWARE_PPU={'ON' if software_ppu else 'OFF'}"],
+                destination=REALTIME_APP if software_ppu else SPLIT_APP)
 
 
-def zig_args(split=False):
+def zig_args(prefix=APP):
     return ["zig", "build", "--cache-dir", CACHE, "--build-file", "native/build.zig",
-            f"-Dnative-prefix={PREFIX}", f"-Dmodel-prefix={SPLIT_APP if split else APP}",
-            *(["-Dsplit-model=true"] if split else [])]
+            f"-Dnative-prefix={PREFIX}", f"-Dmodel-prefix={prefix}",
+            *(["-Dsplit-model=true"] if prefix != APP else [])]
 
 
-def build_app(split=False):
-    destination = SPLIT_APP if split else APP
-    run([*zig_args(split), "-Doptimize=ReleaseFast", "--prefix", destination])
+def build_app(destination=APP):
+    run([*zig_args(destination), "-Doptimize=ReleaseFast", "--prefix", destination])
     if WINDOWS:
         shutil.copy2(PREFIX / "bin/SDL3.dll", destination / "bin/SDL3.dll")
 
@@ -175,16 +178,20 @@ def benchmark(arguments):
 def cli():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("prepare", "rtl", "split-rtl", "smoke", "model", "split-model",
-                                           "app", "split-app", "test", "run", "split-run", "compare", "bench"))
+                                           "app", "split-app", "test", "run", "split-run", "split-pgo-run",
+                                           "realtime-model", "realtime-app", "realtime-pgo-run",
+                                           "compare", "bench"))
     args, rest = parser.parse_known_args()
     os.environ["PATH"] = str(PREFIX / "bin") + os.pathsep + os.environ["PATH"]
     if rest[:1] == ["--"]:
         rest = rest[1:]
     if args.action == "run":
         run([EXE, "--verilator-threads", THREADS, *rest])
-    elif args.action == "split-run":
+    elif args.action in ("split-run", "split-pgo-run", "realtime-pgo-run"):
         os.environ.setdefault("FAMISOC_SPLIT_WORKERS", "2")
-        run([SPLIT_APP / "bin" / EXE.name, "--verilator-threads", 1, *rest])
+        app = {"split-run": SPLIT_APP, "split-pgo-run": SPLIT_PGO_APP,
+               "realtime-pgo-run": REALTIME_PGO_APP}[args.action]
+        run([app / "bin" / EXE.name, "--verilator-threads", 1, *rest])
     elif args.action in ("compare", "bench"):
         (compare if args.action == "compare" else benchmark)(rest)
     else:
@@ -192,7 +199,9 @@ def cli():
             parser.error(f"Unexpected arguments: {rest}")
         {"prepare": prepare, "rtl": generate, "split-rtl": lambda: generate(split=True),
          "smoke": smoke, "model": model, "split-model": split_model,
-         "app": build_app, "split-app": lambda: build_app(split=True), "test": test}[args.action]()
+         "realtime-model": lambda: split_model(software_ppu=True), "app": build_app,
+         "split-app": lambda: build_app(SPLIT_APP), "realtime-app": lambda: build_app(REALTIME_APP),
+         "test": test}[args.action]()
 
 
 if __name__ == "__main__":

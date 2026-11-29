@@ -1,4 +1,5 @@
 #include "split_model.hpp"
+#include "split_clock.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -9,6 +10,15 @@
 namespace {
 struct CaptureError { int code; };
 
+// With two RTL models the active context follows the domain being evaluated.
+// The software PPU only touches its own state. Its caller can keep the CPU
+// context bound from entry to fami_run until it returns.
+inline void bindRunContext(VerilatedContext& context) {
+#ifndef FAMISOC_SOFTWARE_PPU
+    bindSplitContext(context);
+#endif
+}
+
 struct PpuBus {
     uint16_t address;
     uint8_t data, readStart, writeStart, read, write;
@@ -18,7 +28,7 @@ struct PpuBus {
         : address(c.ppuAddress), data(c.ppuWriteData), readStart(c.ppuReadStart),
           writeStart(c.ppuWriteStart), read(c.ppuRead), write(c.ppuWrite) {}
 
-    void drive(VSplitPpuConsole& p) const {
+    void drive(SplitPpu& p) const {
         p.ppuAddress = address;
         p.ppuWriteData = data;
         p.ppuReadStart = readStart;
@@ -26,7 +36,8 @@ struct PpuBus {
         p.ppuRead = read;
         p.ppuWrite = write;
     }
-    bool canChangeNmi() const {
+    bool canChangeNmi(bool vblankLine) const {
+        if (!vblankLine) return false;
         return ((address & 7) == 0 && (writeStart || write)) ||
                ((address & 7) == 2 && readStart);
     }
@@ -69,8 +80,7 @@ void capturePixel(FamiModel& m, uint16_t* pixels, FamiBatch& out) {
 template<class Top>
 void rising(Top& top, VerilatedContext& context) {
     context.timeInc(1);
-    top.clock = 1;
-    top.eval();
+    splitclock::rise(top);
     context.timeInc(1);
 }
 
@@ -79,25 +89,28 @@ void rising(Top& top, VerilatedContext& context) {
 void coupledDot(FamiModel& m, uint16_t* pixels, FamiBatch& out) {
     auto& c = *m.cpu;
     auto& p = *m.ppu;
-    bindSplitContext(m.cpuContext);
-    c.clock = 0;
-    c.eval();
+    bindRunContext(m.cpuContext);
+    const bool foldChanged = c.requestFold;
+    c.requestFold = 0;
+    splitclock::lower(c, foldChanged);
     const PpuBus bus(c);
+    const bool vblankLine = p.scanline >= 241;
     bus.drive(p);
-    bindSplitContext(m.ppuContext);
-    p.clock = 0;
-    p.eval();
+    bindRunContext(m.ppuContext);
+    splitclock::prepareReply(p);
+    const bool replyChanged = c.ppuReadData != p.ppuReadData || c.ppuReadMask != p.ppuReadMask ||
+                              bool(c.ppuNmi) != bool(p.ppuNmi);
     c.ppuReadData = p.ppuReadData;
     c.ppuReadMask = p.ppuReadMask;
     c.ppuNmi = p.ppuNmi;
     capturePixel(m, pixels, out);
     rising(p, m.ppuContext);
-    bindSplitContext(m.cpuContext);
-    c.eval();
+    bindRunContext(m.cpuContext);
+    if (replyChanged) splitclock::lower(c, true);
     captureCpu(c, out);
     rising(c, m.cpuContext);
     ++out.dots;
-    if (bus.canChangeNmi()) m.nmiGuard = 2;
+    if (bus.canChangeNmi(vblankLine)) m.nmiGuard = 2;
     else if (m.nmiGuard) --m.nmiGuard;
 }
 
@@ -113,14 +126,16 @@ struct Block {
 void renderBlock(FamiModel& m, const Block& block, uint16_t* pixels, FamiBatch& out) {
     auto& p = *m.ppu;
     unsigned event = 0;
+    bool previousStrobe = true; // Inputs may have changed at the preceding block boundary.
     for (unsigned i = 0; i < block.dots; ++i) {
-        if (event < block.events && block.bus[event].offset == i) {
+        const bool strobe = event < block.events && block.bus[event].offset == i;
+        if (strobe) {
             block.bus[event++].bus.drive(p);
         } else {
             p.ppuReadStart = p.ppuWriteStart = p.ppuRead = p.ppuWrite = 0;
         }
-        p.clock = 0;
-        p.eval();
+        splitclock::lower(p, strobe || previousStrobe);
+        previousStrobe = strobe;
         capturePixel(m, pixels, out);
         rising(p, m.ppuContext);
     }
@@ -153,7 +168,7 @@ struct SplitWorker {
     std::thread thread;
 
     explicit SplitWorker(FamiModel& m) : model(m), thread([this] {
-        bindSplitContext(model.ppuContext);
+        bindRunContext(model.ppuContext);
         started.count_down();
         for (;;) {
             state.wait(idle, std::memory_order_acquire);
@@ -191,23 +206,33 @@ void advanceIndependent(FamiModel& m, unsigned limit, uint16_t* pixels, FamiBatc
     unsigned slot = 0;
     bool pending = false;
     auto& c = *m.cpu;
+    // independentDots stops before lines 241 and 261. Throughout a visible
+    // or post-render span, vblank and both stages of the NMI delay are clear.
+    // Register strobes still reach the renderer at their original offsets.
+    const bool vblankLine = m.ppu->scanline >= 241;
+    bool nmiChanged = bool(c.ppuNmi) != bool(m.ppu->ppuNmi);
     c.ppuNmi = m.ppu->ppuNmi;
     try {
         while (limit) {
             auto& block = blocks[slot];
             block.dots = block.events = 0;
             const unsigned target = std::min(limit, blockSize);
-            bindSplitContext(m.cpuContext);
+            bindRunContext(m.cpuContext);
             while (block.dots < target) {
-                c.clock = 0;
-                c.eval();
+                const bool requestFold = m.foldCpuCycles && target - block.dots >= 3;
+                const bool inputsChanged = nmiChanged || requestFold != bool(c.requestFold);
+                nmiChanged = false;
+                c.requestFold = requestFold;
+                splitclock::lower(c, inputsChanged);
                 const PpuBus bus(c);
-                if (c.jammed || m.cpuContext.gotFinish() || bus.read || bus.canChangeNmi()) break;
+                if (c.jammed || m.cpuContext.gotFinish() || bus.read || bus.canChangeNmi(vblankLine)) break;
                 if (bus.readStart || bus.writeStart || bus.write)
                     block.bus[block.events++] = {block.dots, bus};
                 captureCpu(c, out);
+                const bool folded = c.folded;
+                if (folded) m.cpuContext.timeInc(4);
                 rising(c, m.cpuContext);
-                ++block.dots;
+                block.dots += folded ? 3 : 1;
             }
             if (pending) {
                 m.worker->wait();
@@ -220,7 +245,7 @@ void advanceIndependent(FamiModel& m, unsigned limit, uint16_t* pixels, FamiBatc
                     m.worker->submit(block, pixels, out);
                     pending = true;
                 } else {
-                    bindSplitContext(m.ppuContext);
+                    bindRunContext(m.ppuContext);
                     renderBlock(m, block, pixels, out);
                 }
             }
@@ -238,6 +263,8 @@ int fami_run(FamiModel* m, uint32_t dots, uint16_t* pixels, FamiBatch* out) {
     if (!m || !pixels || !out || !dots || dots > FAMISOC_BATCH_DOTS) return -1;
     try {
         if (m->workers == 2 && !m->worker) m->worker = std::make_shared<SplitWorker>(*m);
+        bindSplitContext(m->cpuContext);
+        splitclock::lower(*m->cpu, true); // Includes input changes since the last host call.
         out->dots = out->sample_count = out->event_count = 0;
         out->frame_complete = 0;
         while (out->dots < dots && !out->frame_complete && !m->cpu->jammed &&

@@ -120,6 +120,35 @@ description = "Run the split simulator with two workers by default"
 depends = ["native:split:app"]
 run = "python scripts/native.py split-run"
 
+[tasks."native:split:pgo"]
+description = "Train or restore the optimized split simulator"
+depends = ["native:split:app"]
+run = "python scripts/native_pgo.py --split"
+
+[tasks."native:split:run:pgo"]
+description = "Run the PGO-optimized split simulator"
+depends = ["native:split:pgo"]
+run = "python scripts/native.py split-pgo-run"
+
+[tasks."native:realtime:model"]
+description = "Build the RTL CPU/APU/DMA model with the dot-level native PPU"
+depends = ["native:prepare", "native:split:rtl"]
+run = "python scripts/native.py realtime-model"
+
+[tasks."native:realtime:app"]
+depends = ["native:realtime:model"]
+run = "python scripts/native.py realtime-app"
+
+[tasks."native:realtime:pgo"]
+description = "Train or restore the split simulator with the native PPU"
+depends = ["native:realtime:app"]
+run = "python scripts/native_pgo.py --software-ppu"
+
+[tasks."native:realtime:run"]
+description = "Run the PGO-optimized simulator with the native PPU"
+depends = ["native:realtime:pgo"]
+run = "python scripts/native.py realtime-pgo-run"
+
 [tasks."native:app"]
 description = "Build the ReleaseFast Zig/SDL application"
 depends = ["native:model"]

@@ -21,6 +21,12 @@ void bindSplitContext(VerilatedContext& context) {
 }
 
 FamiModel::FamiModel() {
+    if (const char* value = std::getenv("FAMISOC_SPLIT_CPU_FOLD")) {
+        if (std::strcmp(value, "0") == 0) foldCpuCycles = false;
+        else if (std::strcmp(value, "1") != 0) {
+            throw std::invalid_argument("FAMISOC_SPLIT_CPU_FOLD must be 0 or 1");
+        }
+    }
     if (const char* value = std::getenv("FAMISOC_SPLIT_WORKERS")) {
         if (std::strcmp(value, "2") == 0) workers = 2;
         else if (std::strcmp(value, "1") != 0) {
@@ -35,7 +41,7 @@ FamiModel::FamiModel() {
     Verilated::threadContextp(&cpuContext);
     cpu = std::make_unique<VSplitCpuConsole>(&cpuContext);
     Verilated::threadContextp(&ppuContext);
-    ppu = std::make_unique<VSplitPpuConsole>(&ppuContext);
+    ppu = std::make_unique<SplitPpu>(&ppuContext);
 }
 
 namespace {
@@ -53,6 +59,7 @@ void resetTick(VerilatedContext& context, Top& top) {
 void holdReset(FamiModel& m) {
     m.worker.reset();
     m.cpu->reset = 1;
+    m.cpu->requestFold = 0;
     m.ppu->reset = 1;
     m.cpu->ppuReadData = 0;
     m.cpu->ppuReadMask = 0;

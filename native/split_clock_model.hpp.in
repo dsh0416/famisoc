@@ -1,0 +1,31 @@
+#pragma once
+
+#if @verified@ && !defined(VL_DEBUG)
+#include "@model@___024root.h"
+void @edge@(@model@___024root*);
+#if @idle_ppu@
+void idlePpuEdge(@model@___024root*);
+#endif
+
+namespace splitclock {
+inline void lower(@model@& model, bool inputsChanged) {
+    model.clock = 0;
+    if (inputsChanged) model.eval();
+}
+
+inline void rise(@model@& model) {
+    model.clock = 1;
+    // Keep both clock histories current for subsequent public eval() calls.
+    model.rootp->__Vtrigprevexpr___TOP__clock__0 = 1;
+    model.rootp->__Vtrigprevexpr___TOP__clock__1 = 1;
+#if @idle_ppu@
+    if (!(model.reset || model.load || model.ppuReadStart || model.ppuWriteStart ||
+          model.ppuRead || model.ppuWrite)) {
+        idlePpuEdge(model.rootp);
+        return;
+    }
+#endif
+    @edge@(model.rootp);
+}
+}
+#endif

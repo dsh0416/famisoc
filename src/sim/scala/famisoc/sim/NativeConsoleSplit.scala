@@ -7,8 +7,8 @@ import famisoc.bus.ControllerPorts
 import famisoc.cpu.{Cpu6502, CpuDma}
 import famisoc.ppu.PpuCore
 
-/** The native CPU-side model still clocks on every PPU dot. In particular,
-  * Cpu6502's NMI edge latch is live between CPU bus cycles. */
+/** The native CPU side can fold the two idle dots preceding a CPU cycle
+  * when the host guarantees stable inputs up to and including M2. */
 class SplitCpuConsole extends Module {
   val load = IO(Input(Bool()))
   val loadAddress = IO(Input(UInt(15.W)))
@@ -27,6 +27,8 @@ class SplitCpuConsole extends Module {
   val ppuReadData = IO(Input(UInt(8.W)))
   val ppuReadMask = IO(Input(UInt(8.W)))
   val ppuNmi = IO(Input(Bool()))
+  val requestFold = IO(Input(Bool()))
+  val folded = IO(Output(Bool()))
   val pc = IO(Output(UInt(16.W)))
   val cpuState = IO(Output(UInt(48.W)))
   val jammed = IO(Output(Bool()))
@@ -38,8 +40,8 @@ class SplitCpuConsole extends Module {
   val sampleRecord = IO(Output(UInt(32.W)))
 
   val cpuPhase = RegInit(0.U(2.W))
-  cpuPhase := Mux(cpuPhase === 2.U, 0.U, cpuPhase + 1.U)
-  val cpuEnable = cpuPhase === 2.U && !reset.asBool
+  val cpuEnable = (cpuPhase === 2.U || folded) && !reset.asBool
+  cpuPhase := Mux(cpuEnable, 0.U, cpuPhase + 1.U)
   val cycleOdd = RegInit(false.B)
   when(cpuEnable) { cycleOdd := !cycleOdd }
 
@@ -47,6 +49,12 @@ class SplitCpuConsole extends Module {
   val dma = Module(new CpuDma)
   val bus = Module(new FastCpuBus(inspector = true, dmaDecoder = true))
   val apu = Module(new ApuCore)
+  // CPU, APU and DMA change bus state at the accepted cycle. A PPU
+  // transaction also needs its early strobe, and an NMI transition must
+  // reach the CPU edge latch before interrupt polling at M2.
+  val touchesPpu = dma.io.bus.valid && dma.io.bus.address(15, 13) === 1.U
+  val previousNmi = RegNext(ppuNmi, false.B)
+  folded := requestFold && cpuPhase === 0.U && !reset.asBool && !touchesPpu && ppuNmi === previousNmi
   bus.io.cpuEnable := cpuEnable
   bus.io.cpuPrepare := cpuPhase === 0.U && !reset.asBool
   bus.io.inspectAddress.get := inspectCpuAddress
@@ -97,7 +105,9 @@ class SplitCpuConsole extends Module {
   apuAddress := apu.io.bus.address
   apuData := apu.io.bus.writeData
 
-  val mixer = Module(new NonlinearMixer)
+  // At M2, the normal one-dot lookup already contains the channel levels
+  // from the preceding CPU cycle. They are stable across the two idle dots.
+  val mixer = Module(new NonlinearMixer(combinational = true))
   mixer.io.pulse1 := apu.io.debug.pulse1
   mixer.io.pulse2 := apu.io.debug.pulse2
   mixer.io.triangle := apu.io.debug.triangle

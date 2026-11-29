@@ -101,6 +101,7 @@ PCM 使用同步分 bank 系数 ROM 和循环历史 RAM，非线性混音器也�
 按 **F1** 可打开独立 CPU/PPU 寄存器与 VRAM 窗口，查看图案表、名称表和调色板。
 回归与基准入口为 `native:test`、`native:reference`、`native:compare`、`native:bench`。详见 [原生 simulator](docs/simulator-video.md)。
 可用 `mise run native:split:run -- --rom path/to/game.nes` 试运行双线程 CPU/PPU 分区模型，见[分区原型与差分基准](docs/simulator-video.md#cpuppu-分区实验)。
+实时运行 NROM 可用 `mise run native:realtime:run -- --rom path/to/game.nes`。该后端保留 CPU/APU/DMA 的 RTL，以逐 dot 的 C++ PPU 生成画面。见[实时后端与验证](docs/simulator-video.md#nrom-实时后端)。
 
 可用 `mise run accuracycoin:test` 对原生 RTL 模拟器运行固定版本的 AccuracyCoin，
 自动保存逐页判定、错误码与截图。使用方法及测试范围见 [AccuracyCoin 准确性测试](docs/accuracycoin.md)。
