@@ -127,3 +127,55 @@ mise run native:bench:existing -- --desktop
 本机三次实测、旧路径对照及待人工验收项见 [2026-09-08 基准报告](native-benchmark-2026-09-08.md)。
 模型内部热点、编译选项 A/B 和 VRAM 快照成本见 [2026-09-09 profiling 报告](native-profile-2026-09-09.md)，其中包含复现命令与原始数值。
 CPU 解码、PPU 表示、编译参数与 PGO 的分阶段结果见 [实现和对照验证](native-optimization-2026-09-09.md)。
+
+### CPU/PPU 分区实验
+
+实验后端把 CPU、APU、DMC/OAM DMA、CPU RAM 和 PRG 放在一个 Verilator 模型，
+PPU、CHR 和 CIRAM 放在另一个。两个模型都执行每个 PPU dot，CPU 保留三个 dot 一次的总线周期和逐 dot 的 NMI 边沿捕获。
+CPU 按最多 256 dots 一块记录 PPU 总线事件，包括开始相位、完成相位、地址和数据。
+双线程模式下，CPU 生成下一块时，PPU 可以在常驻工作线程上消费上一块；两块缓存限制了超前距离。
+OAM DMA 的每个写入都按原始 dot 重放。
+
+CPU 需要 PPU 读值时，两侧先追到同一 dot，再取上升沿前的返回值。
+`$2000` 写和 `$2002` 读开始可能改变 NMI，双方共同推进敏感相位及随后的两级延迟。
+第 241 和 261 条扫描线逐 dot 协同执行，覆盖 vblank 转换和奇数帧跳点。
+批次在最后一个可见像素处截止，返回调用方时两边已经对齐，因此输入、部分帧、停机和调试快照继续沿用现有 C ABI。
+这些同步边界适用于当前 NROM 接线。加入能观察 PPU 取数并触发 CPU IRQ 的 mapper 时，需要扩展跨模型事件。
+
+用 `mise run native:split:run -- --rom path/to/game.nes` 可在原有 SDL 窗口里尝试分区后端。
+该启动任务默认使用两个工作线程，设置环境变量 `FAMISOC_SPLIT_WORKERS=1` 可切换为单线程。
+分区版程序及动态库安装在 `build/native/<platform>/split/bin`。
+
+在仓库根目录构建无 PGO 的 Release 整机和分区模型，再运行差分。
+
+```sh
+mise run native:build:base
+mise run native:split:model
+mise exec -- python scripts/native-split-compare.py
+```
+
+脚本在临时目录中为三组实验装载同一个 Zig 前端。第一组执行 `NativeConsole` 整机模型，另两组分别设置 `FAMISOC_SPLIT_WORKERS=1` 和 `2` 运行同一个分区模型。每个 Verilator 实例使用一个模型线程。默认基线取自 CMake 的 `model-1` 构建目录，`--baseline`、`--split`、`--executable` 可指定已构建产物。计算相对速度时应给两种模型使用相同的编译器、优化级别、LTO 和 PGO 配置。
+
+脚本自动生成 8×16 sprite、PPU 寄存器连续读取与 OAM/DMC DMA、vblank 中反复开关 NMI、KIL 停机这四组 ROM。若已有 `native:reference` 生成的背景 ROM，脚本会一同使用，否则会生成 8×8 sprite ROM。用多个 `--rom` 可指定自己的游戏或测试场景。每个正常场景运行 0.1 模拟秒。校验包括批末 CPU 状态、完整及部分帧的像素、原始音频记录、APU 写入顺序及周期、VRAM/CPU RAM 快照和帧中 reset。脚本另起一次会话，按相同的手柄输入在有 NMI 上升沿的批次内逐 dot 核对计数变化。相同 Zig 前端另外捕获最终 PCM、每个完整帧和最后的帧缓冲。
+
+加上 `--benchmark` 可在差分通过后用相同前端执行 headless 基准。计时阶段关闭捕获和逐批校验，并轮换各配置的顺序。可用 `--pgo-baseline <动态库路径>` 另外列出发行版 PGO 整机的吞吐。默认每轮预热 2 模拟秒、测量 10 模拟秒，共 3 轮。下面的短基准每轮测量 1 模拟秒。
+
+```sh
+mise exec -- python scripts/native-split-compare.py --benchmark --warmup 0.25 --seconds 1 --repeat 3 --output build/native/split-results.json
+```
+
+2026-11-29 在 Ryzen 9 5950X、Windows 11、MSVC 19.51、Verilator 5.052 上，以同一 Release/LTO 配置测量了三个场景。下表为无设备 headless 实时倍率中位数。每轮从重新加载的 ROM 开始，预热 0.5 模拟秒，测量 2 模拟秒，三轮交错进行。
+
+| 场景 | 整机 | 分区单线程 | 分区双线程 | 分区双线程 / 整机 | 发行版 PGO 整机参考 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 背景与 APU 写入 | 0.1887× | 0.2111× | 0.3503× | 1.86× | 0.2837× |
+| 8×16 sprite 与 OAM DMA | 0.1905× | 0.2105× | 0.3459× | 1.82× | 0.2599× |
+| Donkey Kong (Japan) 启动阶段 | 0.1840× | 0.2041× | 0.3471× | 1.89× | 0.2450× |
+
+同一份分区动态库从一个工作线程切到两个后，吞吐增加 64%–70%。三组双线程结果约为 0.35× 实时，每次测量均输出 120 个完整帧和 96,000 个 PCM 样本。前三列均关闭 PGO，最后一列使用本机已有的 PGO 整机。测试覆盖了开机和指定短场景。Donkey Kong 的双线程结果依次为 0.3477×、0.3471×、0.2480×，因此保留各轮分布。各轮墙钟时间、帧 P50/P95、ROM 和模型哈希以及七组差分结果见 [原始记录](native-split-2026-11-29.json)。
+
+另用分块计时的诊断构建测了背景与 8×16 sprite 场景。每组预热 0.25 模拟秒后测 1 模拟秒。
+单线程下，CPU 块占模型推进墙钟时间的 47%–48%，PPU 块占 51%–52%。
+切到双线程后，两个场景均有 93.1% 的 dots 交给 PPU 工作线程。模拟主线程约 81%–82% 的时间推进 CPU 块，
+11%–12% 等待已发出的 PPU 块，约 5% 自行处理尾块或短块，约 1.3% 用于两侧必须在同一 dot 交换信号的计算。
+PPU 工作线程的计算与这些主线程时间重叠。表中的吞吐来自单独的无插桩构建。

@@ -101,6 +101,25 @@ description = "Build the baseline native model"
 depends = ["native:prepare", "native:rtl"]
 run = "python scripts/native.py model"
 
+[tasks."native:split:rtl"]
+description = "Generate/cache the experimental CPU and PPU simulation tops"
+run = "python scripts/native.py split-rtl"
+
+[tasks."native:split:model"]
+description = "Build the experimental split CPU/PPU model in an isolated directory"
+depends = ["native:prepare", "native:split:rtl"]
+run = "python scripts/native.py split-model"
+
+[tasks."native:split:app"]
+description = "Link the native frontend to the experimental split model"
+depends = ["native:split:model"]
+run = "python scripts/native.py split-app"
+
+[tasks."native:split:run"]
+description = "Run the split simulator with two workers by default"
+depends = ["native:split:app"]
+run = "python scripts/native.py split-run"
+
 [tasks."native:app"]
 description = "Build the ReleaseFast Zig/SDL application"
 depends = ["native:model"]

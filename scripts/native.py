@@ -15,6 +15,8 @@ NATIVE = ROOT / "build/native" / HOST
 PREFIX = NATIVE / "installed"
 APP = NATIVE / "app"
 RTL = NATIVE / "rtl"
+SPLIT_RTL = NATIVE / "rtl-split"
+SPLIT_APP = NATIVE / "split"
 EXE = APP / "bin" / ("famisoc" + SUFFIX)
 THREADS = int(os.environ.get("FAMISOC_MODEL_THREADS", "1"))
 if not 1 <= THREADS <= 8:
@@ -69,14 +71,17 @@ def prepare():
     stamp.write_text(identity)
 
 
-def generate():
+def generate(split=False):
     sources = [* (ROOT / "src/main").rglob("*.scala"), * (ROOT / "src/sim/scala").rglob("*.scala")]
     sources += [ROOT / p for p in ("build.sbt", "lock.sbt", "mise.lock", "project/build.properties", "project/plugins.sbt")]
     identity = fingerprint(sources)
-    stamp = NATIVE / "rtl.sha256"
-    if (RTL / "NativeConsole.sv").exists() and stamp.exists() and stamp.read_text().strip() == identity:
+    directory = SPLIT_RTL if split else RTL
+    tops = ("cpu/SplitCpuConsole.sv", "ppu/SplitPpuConsole.sv") if split else ("NativeConsole.sv",)
+    stamp = directory.with_suffix(".sha256")
+    if all((directory / top).exists() for top in tops) and stamp.exists() and stamp.read_text().strip() == identity:
         return
-    run(["sbt", f"Sim/runMain famisoc.sim.GenerateNative {RTL.as_posix()}"])
+    generator = "GenerateNativeSplit" if split else "GenerateNative"
+    run(["sbt", f"Sim/runMain famisoc.sim.{generator} {directory.as_posix()}"])
     stamp.write_text(identity)
 
 
@@ -96,15 +101,24 @@ def model():
     cmake_build(ROOT / "native", MODEL, [*options(), f"-DMODEL_THREADS={THREADS}", "-DSIMULATOR_PGO=OFF"])
 
 
-def zig_args():
+def split_model():
+    cmake_build(ROOT / "native", NATIVE / "split-model",
+                [f"-DCMAKE_PREFIX_PATH={PREFIX}", f"-DRTL_DIR={SPLIT_RTL}",
+                 "-DSIMULATOR_SPLIT_MODEL=ON", "-DMODEL_THREADS=1", "-DSIMULATOR_PGO=OFF"],
+                destination=SPLIT_APP)
+
+
+def zig_args(split=False):
     return ["zig", "build", "--cache-dir", CACHE, "--build-file", "native/build.zig",
-            f"-Dnative-prefix={PREFIX}", f"-Dmodel-prefix={APP}"]
+            f"-Dnative-prefix={PREFIX}", f"-Dmodel-prefix={SPLIT_APP if split else APP}",
+            *(["-Dsplit-model=true"] if split else [])]
 
 
-def build_app():
-    run([*zig_args(), "-Doptimize=ReleaseFast", "--prefix", APP])
+def build_app(split=False):
+    destination = SPLIT_APP if split else APP
+    run([*zig_args(split), "-Doptimize=ReleaseFast", "--prefix", destination])
     if WINDOWS:
-        shutil.copy2(PREFIX / "bin/SDL3.dll", APP / "bin/SDL3.dll")
+        shutil.copy2(PREFIX / "bin/SDL3.dll", destination / "bin/SDL3.dll")
 
 
 def test():
@@ -160,20 +174,25 @@ def benchmark(arguments):
 
 def cli():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("prepare", "rtl", "smoke", "model", "app", "test", "run", "compare", "bench"))
+    parser.add_argument("action", choices=("prepare", "rtl", "split-rtl", "smoke", "model", "split-model",
+                                           "app", "split-app", "test", "run", "split-run", "compare", "bench"))
     args, rest = parser.parse_known_args()
     os.environ["PATH"] = str(PREFIX / "bin") + os.pathsep + os.environ["PATH"]
     if rest[:1] == ["--"]:
         rest = rest[1:]
     if args.action == "run":
         run([EXE, "--verilator-threads", THREADS, *rest])
+    elif args.action == "split-run":
+        os.environ.setdefault("FAMISOC_SPLIT_WORKERS", "2")
+        run([SPLIT_APP / "bin" / EXE.name, "--verilator-threads", 1, *rest])
     elif args.action in ("compare", "bench"):
         (compare if args.action == "compare" else benchmark)(rest)
     else:
         if rest:
             parser.error(f"Unexpected arguments: {rest}")
-        {"prepare": prepare, "rtl": generate, "smoke": smoke, "model": model,
-         "app": build_app, "test": test}[args.action]()
+        {"prepare": prepare, "rtl": generate, "split-rtl": lambda: generate(split=True),
+         "smoke": smoke, "model": model, "split-model": split_model,
+         "app": build_app, "split-app": lambda: build_app(split=True), "test": test}[args.action]()
 
 
 if __name__ == "__main__":

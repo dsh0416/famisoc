@@ -51,15 +51,21 @@ def checked(code):
 
 
 class Console:
-    def __init__(self, image):
+    def __init__(self, image, library=None):
+        if len(image) < 16 or image[:4] != b"NES\x1a" or image[4] not in (1, 2) or image[5] != 1:
+            raise ValueError("Expected an NROM image with 16/32 KiB PRG and 8 KiB CHR")
+        prg_size = image[4] * 16384
+        if len(image) != 16 + prg_size + 8192:
+            raise ValueError("Unexpected NROM image length")
         self.directory = os.add_dll_directory(str(BIN)) if os.name == "nt" else None
-        self.library = MODEL or BIN / ("famisoc_model.dll" if os.name == "nt" else "libfamisoc_model.so")
+        self.library = library or MODEL or BIN / ("famisoc_model.dll" if os.name == "nt" else "libfamisoc_model.so")
         self.dll = c.CDLL(str(self.library))
         self.dll.fami_abi.restype = c.c_uint32
         if self.dll.fami_abi() != 1:
             raise RuntimeError("Unsupported native model ABI")
         self.dll.fami_create.restype = c.c_void_p
         self.dll.fami_destroy.argtypes = [c.c_void_p]
+        self.dll.fami_reset.argtypes = [c.c_void_p]
         self.dll.fami_load.argtypes = [c.c_void_p, c.c_void_p, c.c_uint32, c.c_void_p, c.c_uint32]
         self.dll.fami_set_buttons.argtypes = [c.c_void_p, c.c_uint8, c.c_uint8]
         self.dll.fami_run.argtypes = [c.c_void_p, c.c_uint32, c.c_void_p, c.POINTER(Batch)]
@@ -72,9 +78,12 @@ class Console:
         self.batch = Batch()
         self.pixels = (c.c_uint16 * 61440)()
         self.snapshot = Snapshot()
-        prg = (c.c_uint8 * 32768).from_buffer_copy(image[16:32784])
-        chr_data = (c.c_uint8 * 8192).from_buffer_copy(image[32784:])
-        checked(self.dll.fami_load(self.model, prg, 32768, chr_data, 0))
+        prg = (c.c_uint8 * prg_size).from_buffer_copy(image, 16)
+        chr_data = (c.c_uint8 * 8192).from_buffer_copy(image, 16 + prg_size)
+        status = self.dll.fami_load(self.model, prg, prg_size, chr_data, image[6] & 1)
+        if status:
+            self.close()
+            checked(status)
 
     def close(self):
         self.dll.fami_destroy(self.model)
