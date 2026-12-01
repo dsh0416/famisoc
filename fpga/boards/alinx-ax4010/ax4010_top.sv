@@ -79,7 +79,7 @@ module ax4010_top (
   wire [2:0] pixel_emphasis;
   wire [7:0] cartridge_read_data, cartridge_read_mask, ppu_memory_read_data;
 
-  ax4010_boot_memory boot_memory (
+  famisoc_boot_memory boot_memory (
     .clock(master_clock), .reset(core_reset),
     .cpu_address(cartridge_address), .cpu_read_data(cartridge_read_data),
     .cpu_read_mask(cartridge_read_mask), .ppu_address(ppu_memory_address),

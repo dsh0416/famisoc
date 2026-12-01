@@ -255,6 +255,17 @@ description = "Verify the FPGA ROM/nametable bridge and actual CPU/PPU boot (Lin
 depends = ["bootrom:build", "rtl:generate"]
 run = "python scripts/fpga.py boot"
 
+[tasks."fpga:mister:test"]
+description = "Simulate the MiSTer Boot ROM, RGB raster, PCM and controllers (Linux/WSL)"
+depends = ["bootrom:build", "rtl:generate"]
+run = "python scripts/mister_test.py"
+
+[tasks."fpga:mister:build"]
+description = "Compile the MiSTer DE10-Nano core with Quartus Prime 17.0.2"
+depends = ["bootrom:build", "rtl:generate"]
+dir = "fpga/boards/mister"
+run = "quartus_sh --flow compile FamiSoC"
+
 [tasks."cpu:vectors:import"]
 description = "Refresh the pinned offline CPU instruction corpus"
 run = "python scripts/import_cpu_vectors.py"

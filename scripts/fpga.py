@@ -21,7 +21,7 @@ def test(action="video"):
         model = output / "boot-sim"
         run(["verilator", "--binary", "--timing", "--assert", "--top-module", "boot_tb",
              "-j", "4", "-Wno-PINMISSING", "-Wno-TIMESCALEMOD", "--Mdir", model,
-             board / "tests/boot_tb.sv", board / "ax4010_boot_memory.sv",
+             board / "tests/boot_tb.sv", ROOT / "fpga/common/famisoc_boot_memory.sv",
              ROOT / "generated/bootrom/boot_roms.sv", *sources],
             cwd=board, log=output / "boot-sim-build.log")
         print(run([model / "Vboot_tb"], cwd=board, log=output / "boot-sim.log"), end="", flush=True)
@@ -31,7 +31,8 @@ def test(action="video"):
         run(["verilator", "--binary", "--timing", "--assert", "--top-module", "video_tb",
              "-j", "4", f"-GCORE_HALF_PS={period}", "--Mdir", model,
              board / "tests/video_tb.sv", board / "ax4010_video.sv",
-             board / "ax4010_sdram.sv", board / "ax4010_palette.sv"],
+             board / "ax4010_sdram.sv", board / "ax4010_palette.sv",
+             ROOT / "fpga/common/famisoc_palette.sv"],
             log=output / f"sim-{period}-build.log")
         print(run([model / "Vvideo_tb"], log=output / f"sim-{period}.log"), end="", flush=True)
 

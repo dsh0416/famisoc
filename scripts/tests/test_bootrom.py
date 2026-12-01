@@ -52,9 +52,8 @@ class BootRomPackingTests(unittest.TestCase):
                 reconstructed = bytes(packed[emitted_map[address // 1024] * 1024 + address % 1024]
                                       for address in range(len(original)))
                 self.assertEqual(reconstructed, original)
-                self.assertIn(f"module ax4010_boot_{name}", rtl)
+                self.assertIn(f"module famisoc_boot_{name}", rtl)
                 self.assertIn(f"input wire [{width - 1}:0] address", rtl)
-                self.assertIn('(* ramstyle = "M9K" *)', rtl)
                 self.assertIn(f'$readmemh("../../../generated/bootrom/boot.{name}.packed.hex", rom);', rtl)
                 self.assertIn("always @(posedge clock) data <= rom[{physical_page, address[9:0]}];", rtl)
 

@@ -35,6 +35,7 @@ class FamiSoC extends Module {
     val nmi = Input(Bool())
     val ppu = new DevicePort; val controllers = new DevicePort; val cartridge = new DevicePort
     val cpuEnable = Output(Bool()); val ppuEnable = Output(Bool()); val apuEnable = Output(Bool())
+    val putCycle = Output(Bool())
     val dmaActive = Output(Bool()); val openBus = Output(UInt(8.W)); val irq = Output(Bool())
     val cpuDebug = Output(new CpuDebug); val apuDebug = Output(new ApuDebug)
     val mixed = Output(UInt(16.W)); val pcmValid = Output(Bool()); val pcm = Output(SInt(16.W))
@@ -47,6 +48,7 @@ class FamiSoC extends Module {
   val audio = Module(new ApuAudio)
   val cycleOdd = RegInit(false.B)
   when(timing.io.cpuEnable) { cycleOdd := !cycleOdd }
+  io.putCycle := cycleOdd
 
   bus.io.cpuEnable := timing.io.cpuEnable
   bus.io.cpuPrepare := timing.io.cpuPrepare

@@ -29,6 +29,7 @@ mise tasks deps update
 | `bootrom:build` | `bootrom:runtime` → 编译并验证 NROM 镜像 |
 | `bootrom:test` / `bootrom:run` | 固件和整机 RTL 模型构建 → 验证或运行 |
 | `fpga:ax4010:test` | 三组时钟比例下的 VGA/SDRAM 回归 |
+| `fpga:mister:test` / `fpga:mister:build` | 生成固定 Boot ROM 和整机 RTL，再运行 Verilator 板级回归或用 Quartus 17.0.2 编译 DE10-Nano RBF |
 | `cpu:vectors:import` | 重新提取固定提交的 CPU 向量子集 |
 | `tools:update` | 升级兼容范围内工具 → 两平台锁 → 同步 sbt 版本 → 安装 |
 | `update` | 工具更新 → 库锁更新 → `rtl:check` |

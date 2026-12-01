@@ -23,6 +23,8 @@ jobs:
         run: mise run check
       - name: Verify RTL with Scala and ChiselSim
         run: mise run sim
+      - name: Boot the MiSTer board core in Verilator
+        run: mise run fpga:mister:test
       - name: Save audio demo and DAC trace
         uses: actions/upload-artifact@v4
         with:

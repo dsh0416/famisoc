@@ -4,10 +4,11 @@ set_global_assignment -name TOP_LEVEL_ENTITY ax4010_top
 set_global_assignment -name VERILOG_FILE ax4010_pll.v
 set_global_assignment -name VERILOG_FILE ax4010_oam.v
 set_global_assignment -name SYSTEMVERILOG_FILE ax4010_top.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ax4010_boot_memory.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../common/famisoc_boot_memory.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/bootrom/boot_roms.sv
 set_global_assignment -name VERILOG_FILE ax4010_video_pll.v
 set_global_assignment -name SYSTEMVERILOG_FILE ax4010_palette.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../common/famisoc_palette.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ax4010_sdram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ax4010_video.sv
 source ax4010_video_pins.qsf

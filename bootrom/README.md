@@ -71,7 +71,7 @@ cc65 的零页临时变量。菜单字符串和字体位于 ROM，避免占用 C
 逐字节 hex、链接 map/标签/debug 文件。测试另生成 `boot-preview.png` 和
 `test-report.json`。这些都是忽略的生成文件；源码和契约才提交到仓库。
 
-构建同时生成 AX4010 使用的 `boot_roms.sv` 和 `boot.*.packed.hex`：
+AX4010 和 MiSTer 的固定启动卡带共用构建生成的 `boot_roms.sv` 和 `boot.*.packed.hex`。
 按 1 KiB 页面去重，再将物理容量补齐到 2 的幂，完整保留原始地址空间中的
 每个字节。当前 PRG、CHR 分别占 4 KiB；完整的 iNES 和拆分镜像保持不变。
 

@@ -79,7 +79,7 @@ when the FIFO/SDRAM framebuffer has not started. The normal PPU image continues
 to pass through the FIFO, SDRAM, scanline caches and palette conversion.
 
 The built-in NROM-128 Boot ROM runs on the 6502 and draws the startup menu
-through the PPU. `ax4010_boot_memory.sv` connects PRG/CHR ROM and 2 KiB of
+through the PPU. The [shared boot cartridge](../../common/famisoc_boot_memory.sv) connects PRG/CHR ROM and 2 KiB of
 horizontally mirrored nametable RAM. The ROM generator deduplicates identical
 1 KiB pages without changing any logical address: the current 16 KiB PRG and
 8 KiB CHR each use 4 KiB of physical ROM. Falling-edge memory reads provide

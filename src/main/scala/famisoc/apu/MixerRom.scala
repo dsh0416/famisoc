@@ -43,7 +43,7 @@ private[apu] class MixerRom(combinational: Boolean = false) extends ExtModule {
     |  output reg [15:0] tnd
     |);
     |  (* ramstyle = "logic" *) reg [13:0] pulse_rom [0:31];
-    |  (* ramstyle = "M9K" *) reg [15:0] tnd_rom [0:1023];
+    |  reg [15:0] tnd_rom [0:1023];
     |  initial begin
     |$pulseInit
     |$tndInit

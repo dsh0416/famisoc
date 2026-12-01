@@ -15,6 +15,7 @@ class FamiConsole extends Module {
     val cartridge = new DevicePort
     val ppuMemory = new PpuMemoryPort
     val cpuEnable = Output(Bool())
+    val putCycle = Output(Bool())
     val ppuEnable = Output(Bool())
     val apuEnable = Output(Bool())
     val dmaActive = Output(Bool())
@@ -39,6 +40,7 @@ class FamiConsole extends Module {
   soc.io.cartridge <> io.cartridge
 
   io.cpuEnable := soc.io.cpuEnable
+  io.putCycle := soc.io.putCycle
   io.ppuEnable := soc.io.ppuEnable
   io.apuEnable := soc.io.apuEnable
   io.dmaActive := soc.io.dmaActive

@@ -1,0 +1,2 @@
+# sys/pll_q17.qip imports the core's PLL here.
+set_global_assignment -name VERILOG_FILE [file join $::quartus(qip_path) pll.v]

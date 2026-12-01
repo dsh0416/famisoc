@@ -62,7 +62,7 @@ private class FirCoefficientRom extends ExtModule {
     val contents = banks(bank).zipWithIndex.map { case (value, address) =>
       s"    memory$bank[$address] = $width'b${binaryWord(value, width)};"
     }.mkString("\n")
-    s"""  (* ramstyle = "M9K" *) reg [${width - 1}:0] memory$bank [0:${depth - 1}];
+    s"""  reg [${width - 1}:0] memory$bank [0:${depth - 1}];
        |  reg signed [${width - 1}:0] data$bank;
        |  initial begin
        |$contents

@@ -123,6 +123,7 @@ generated/               生成产物（不提交）
 ```
 
 `fpga/boards/alinx-ax4010` 提供 Cyclone IV E 板级封装、PLL、约束和 Quartus 工程。
+[MiSTer DE10-Nano](fpga/boards/mister/README.md) 提供固定 Boot ROM 的板级工程、双手柄和原生视频及 PCM 输出。
 
 Boot ROM 与硬件、模拟器在本仓库共同维护，详见 [Boot ROM](bootrom/README.md)。
 当前原型可显示和操作菜单；EEPROM 配置外设、SD 启动和板级自动启动尚待接入。

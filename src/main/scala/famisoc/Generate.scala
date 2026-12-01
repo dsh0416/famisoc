@@ -16,6 +16,11 @@ object Generate extends App {
     firtoolOpts = Array("-disable-all-randomization", "-strip-debug-info")
   )
   ChiselStage.emitSystemVerilogFile(
+    new bus.ControllerPorts,
+    args = Array("--target-dir", "generated/controllers"),
+    firtoolOpts = Array("-disable-all-randomization", "-strip-debug-info")
+  )
+  ChiselStage.emitSystemVerilogFile(
     new BusSoC,
     args = Array("--target-dir", "generated/bus-soc"),
     firtoolOpts = Array("-disable-all-randomization", "-strip-debug-info")

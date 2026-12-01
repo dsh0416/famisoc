@@ -12,7 +12,7 @@ module boot_tb;
   wire [7:0] x,y;
   wire [5:0] color;
   wire [2:0] emphasis;
-  ax4010_boot_memory memory (
+  famisoc_boot_memory memory (
     .clock(clock),.reset(reset),.cpu_address(cpu_address),
     .cpu_read_data(cpu_data),.cpu_read_mask(cpu_mask),
     .ppu_address(ppu_address),.ppu_write(ppu_write),
@@ -37,7 +37,7 @@ module boot_tb;
   reg [13:0] probe_ppu_address=0;
   reg [7:0] probe_write_data=0;
   wire [7:0] probe_cpu_data,probe_cpu_mask,probe_ppu_data;
-  ax4010_boot_memory probe (
+  famisoc_boot_memory probe (
     .clock(clock),.reset(probe_reset),.cpu_address(probe_cpu_address),
     .cpu_read_data(probe_cpu_data),.cpu_read_mask(probe_cpu_mask),
     .ppu_address(probe_ppu_address),.ppu_write(probe_write),

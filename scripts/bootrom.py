@@ -69,12 +69,12 @@ def packed_rom_module(name: str, data: bytes, address_width: int) -> tuple[bytes
         mapping = ""
         index = "address[9:0]"
     rtl = f"""// Exact {len(data)}-byte ROM, {len(set(page_map))} unique 1 KiB pages.
-module ax4010_boot_{name} (
+module famisoc_boot_{name} (
   input wire clock,
   input wire [{address_width - 1}:0] address,
   output reg [7:0] data
 );
-  (* ramstyle = "M9K" *) reg [7:0] rom [0:{len(packed) - 1}];
+  reg [7:0] rom [0:{len(packed) - 1}];
   initial $readmemh("../../../generated/bootrom/boot.{name}.packed.hex", rom);
 {mapping}  always @(posedge clock) data <= rom[{index}];
 endmodule

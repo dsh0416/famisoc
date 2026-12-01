@@ -1,0 +1,2 @@
+# Keep the pinned upstream tree byte-identical, including its mixed line endings.
+sys/** -text

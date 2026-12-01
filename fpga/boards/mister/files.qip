@@ -1,0 +1,19 @@
+set_global_assignment -name SYSTEMVERILOG_FILE FamiSoC.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/famisoc_mister_core.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/famisoc_video.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../common/famisoc_palette.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../common/famisoc_boot_memory.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/bootrom/boot_roms.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../generated/controllers/ControllerPorts.sv
+set_global_assignment -name VERILOG_MACRO ENABLE_INITIAL_MEM_
+
+# Use firtool's manifest: generated/console may also contain files from older builds.
+set console_dir ../../../generated/console
+set manifest [open [file join $console_dir filelist.f] r]
+foreach entry [split [read $manifest] "\n"] {
+    set name [string trim [string map {\\ /} $entry]]
+    if {[file extension $name] eq ".sv" && ![string match "verification/*" $name]} {
+        set_global_assignment -name SYSTEMVERILOG_FILE [file join $console_dir $name]
+    }
+}
+close $manifest
