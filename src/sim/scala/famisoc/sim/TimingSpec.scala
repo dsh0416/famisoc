@@ -16,7 +16,7 @@ class TimingSpec extends AnyFlatSpec with ChiselSim {
       }
       def checkCycles(n: Int): Unit = for (cycle <- 1 to n) {
         dut.io.cpuEnable.expect(cycle % 12 == 0)
-        dut.io.cpuPrepare.expect(cycle % 12 == 6)
+        dut.io.cpuPrepare.expect(cycle % 12 == 4)
         dut.io.ppuEnable.expect(cycle % 4 == 0)
         dut.io.apuEnable.expect(cycle % 12 == 0)
         dut.clock.step()

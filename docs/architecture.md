@@ -6,18 +6,47 @@
 [NESdev 时序表](https://www.nesdev.org/wiki/Clock_rate)，主时钟约为 21.477272 MHz，
 每个 CPU 周期包含 12 个主时钟，每个 PPU dot 包含 4 个主时钟。
 
-`FamiConsole` 在 `FamiSoC` 的时序、2A03 CPU、OAM DMA、CPU 总线、RAM 和 APU 上集成 `PpuCore`。输入 `clock` 表示主时钟，`reset` 是高有效同步复位，
-板级复位的同步与时钟生成由未来板级封装负责。所有模块共用主时钟，使用 enable 推进状态。
-使能是在上升沿采样的单主时钟脉冲；复位期间使能为低。
-复位释放后的第 4、8、12…个上升沿推进 PPU，第 12、24…个上升沿推进 CPU/APU。
-CPU 总线在第 6、18、30…个上升沿先锁存请求并启动同步 RAM 读取，完成时刻仍为第 12、24、36…个边沿。
+`FamiConsole` 在 `FamiSoC` 的时序、2A03 CPU、DMA、总线、RAM 和 APU 上集成 `PpuCore`。
+板级封装提供主时钟 `clock` 和高有效同步复位 `reset`。默认冷复位释放后，
+第 4、8、12…个上升沿推进 PPU，第 12、24、36…个上升沿推进 CPU/APU。
+主时钟 RTL、逐 dot 整机和分区后端共用 [CpuPhase](../src/main/scala/famisoc/NtscTiming.scala)。
+每个 CPU 周期默认在第一个 dot 锁存请求，在第三个 dot 完成访问。这样 `$2002` 读取和
+VBlank 置位的先后关系取决于选定的采样相位。详见[总线时序](bus.md)。
 
 独立 `ApuSynth` 顶层观察每一个 CPU 周期，已在 APU 内实现各声道分频和 frame sequencer；
 不能把所有 APU 行为统一降到 CPU 的一半频率。
 
-这里的固定初相位只是初始工程约定，尚未模拟真机上电相位、CPU 半周期总线时序、
-PPU 寄存器访问竞争或模拟电气行为。分频比正确不等于整个 SoC 已达到 clock accuracy。
-后续实现需要结合逐周期 trace 与测试 ROM 验证这些边界。
+## 上电配置
+
+[PowerOn](../src/main/scala/famisoc/PowerOn.scala) 把机型、CPU/PPU 对齐和芯片初始状态作为输入。
+模拟器支持下列参数，时序参数按离散的 dot 和 CPU 周期变化，无法覆盖所有模拟电气差异。
+
+| 模拟器参数 | 默认值 | 行为 |
+| --- | --- | --- |
+| `--console famicom` 或 `--console nes` | `famicom` | 选择复位接线和[手柄连续读取](bus.md#双手柄串行时钟)行为 |
+| `--dot-offset` | 0 | CPU 首个周期前让 PPU 先推进 0、1 或 2 个 dot |
+| `--late-strobe` | 关闭 | 改在第二个 dot 采样总线请求 |
+| `--put-first` | 关闭 | 首个 CPU 周期使用 put 相位，默认从 get 开始 |
+| `--dmc-reload` | 关闭 | DMC 计时器从 0 开始，在首个 get 重载，默认从 213 倒计时 |
+| `--ppu-flags` | `0` | bit 7、5、0 分别设置初始 VBlank、精灵溢出和奇帧，其余位必须为 0 |
+| `--ane-mask`、`--lxa-mask` | 各 `0xEE` | 两条非官方指令的独立掩码，可输入十进制 0–255 或带 `0x` 前缀的十六进制值 |
+
+需要指定初始内存时，C 调用者在 `fami_load` 或 `fami_load_nrom` 前调用
+[`fami_set_power`](../native/model.h)。模型复制配置，下一次加载时写入 2048 字节 CPU RAM、
+256 字节 OAM 和 32 字节调色板。调色板只保留低 6 位。`ppu_flags` 的 bit 7、5、0
+分别选择初始 VBlank、精灵溢出和奇帧。模拟器默认清零这些内存和标志。
+直接驱动 `FamiConsole` 做冷启动预置时，CPU RAM 使用 `loadRam`。要预置 PPU 内存，
+整个冷复位期间还需保持 `ppuFlags(1)` 为高，使用 `loadOam` 和 `loadPalette` 写完所有字节。
+
+冷启动时 PPU 从扫描线 0、dot 0 开始。直到预渲染线 (261,1) 结束，
+`$2000/$2001/$2005/$2006` 写入只刷新 I/O 锁存值，不改变相应寄存器或滚屏写入次序。
+测试 ROM 先读 `$2002` 清除可能存在的上电标志，再等两次 VBlank 才开始配置画面。
+硬件背景见 [NESdev PPU power up state](https://www.nesdev.org/wiki/PPU_power_up_state)。
+
+模拟器的 **R** 重建会话并冷启动，**F2** 在当前会话中软复位。
+软复位保留 CPU 的 A、X、Y，置位中断屏蔽位，栈指针经过三次只读栈访问后减 3。
+两种机型都保留 CPU RAM、OAM、调色板和卡带 RAM。Famicom 模式下 PPU 继续扫描，
+NES-001 模式下 PPU 也收到复位，重新从 (0,0) 扫描并经历预热窗口。
 
 ## 模块边界
 
@@ -27,12 +56,13 @@ PPU 寄存器访问竞争或模拟电气行为。分频比正确不等于整个 
 - 总线：CPU RAM 与镜像、PPU/APU 寄存器、手柄、OAM/DMC DMA 仲裁和卡带接口。
 - 板级封装：主时钟、复位同步、存储器、视频和音频输出。
 
-CPU 停顿不应停止 PPU 或 APU 的时间推进。卡带接口应保留逐周期地址与读写语义，
-以便后续支持依赖 PPU 访问时序的 mapper。当前 CPU 周期接口、译码及设备端口见 [总线契约](bus.md)。
+CPU 停顿时 PPU 和 APU 继续推进。`CartridgeBus` 提供 CPU 卡带读写、PPU 地址与访问脉冲、
+CPU/PPU 时钟使能和卡带 IRQ。NROM 解码、易失性 RAM 与复位语义见[总线契约](bus.md#卡带接口)。
 
 ## 里程碑
 
-交互模拟器使用独立的 `NativeConsole` 顶层：每个仿真时钟推进一个 PPU dot，每三个 dot 推进 CPU/APU，沿用快速 harness 的内存语义。
+交互模拟器默认使用分区 CPU RTL 和 C++ PPU。整机 RTL 使用独立的 `NativeConsole` 顶层，
+每个仿真时钟推进一个 PPU dot，CPU/APU 每三个 dot 推进一次，沿用快速 harness 的内存语义。
 Zig 通过 C ABI 批量推进 Verilator 共享库，负责 ROM 校验、会话线程、调色板转换、PCM 与 SDL3 窗口；ROM 初始化端口允许换 ROM 时复用同一模型产物。
 完整帧与音频留在有界内存缓冲中，Scala/ChiselSim 仅用于硬件回归、离线工具和差分参考。
 调试窗口使用模型线程上的只读快照接口，串行读取 PPU 地址空间；PPU 调色板检查端口只在原生顶层启用，默认 FPGA/回归顶层不增加此端口。

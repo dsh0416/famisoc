@@ -5,7 +5,8 @@ import java.nio.file.{Files, Path}
 import java.util.zip.CRC32
 
 /** Strict, deliberately small loader; unsupported cartridges must fail loudly. */
-case class NromImage(prg: Array[Byte], chr: Array[Byte], vertical: Boolean, crc32: Long) {
+case class NromImage(prg: Array[Byte], chr: Array[Byte], vertical: Boolean, crc32: Long, prgRamSize: Int) {
+  def chrRam: Boolean = chr.isEmpty
   private def writeHex(directory: Path, kind: String, bytes: Array[Byte]): Path = {
     Files.createDirectories(directory)
     val path = directory.resolve(f"nrom-$crc32%08x-$kind.hex").toAbsolutePath
@@ -13,7 +14,7 @@ case class NromImage(prg: Array[Byte], chr: Array[Byte], vertical: Boolean, crc3
     path
   }
   def writePrgHex(directory: Path): Path = writeHex(directory, "prg", prg)
-  def writeChrHex(directory: Path): Path = writeHex(directory, "chr", chr)
+  def writeChrHex(directory: Path): Path = writeHex(directory, "chr", if (chrRam) new Array[Byte](8192) else chr)
 }
 
 object NromImage {
@@ -29,13 +30,19 @@ object NromImage {
     require((h(7) & 3) == 0, "VS/PlayChoice/extended console not supported")
     require((h(6) & 14) == 0, "Trainer, battery and four-screen boards are not supported")
     require(if (nes2) (h(12) & 3) == 0 else (h(9) & 1) == 0, "Only NTSC ROMs are supported")
-    require(!nes2 || (h(9) == 0 && h(10) == 0 && h(11) == 0 && h(14) == 0),
-      "Extended sizes, cartridge RAM and miscellaneous ROMs are not supported")
-    require(nes2 || h(8) == 0, "Explicit cartridge RAM is not supported")
-    require((h(4) == 1 || h(4) == 2) && h(5) == 1, "Expected 16/32 KiB PRG and 8 KiB CHR ROM")
+    require((h(4) == 1 || h(4) == 2) && h(5) <= 1, "Expected 16/32 KiB PRG and 8 KiB CHR ROM or RAM")
+    require(!nes2 || (h(9) == 0 && h(11) == (if (h(5) == 0) 7 else 0) && h(14) == 0),
+      "Expected a single 8 KiB CHR device without extended or miscellaneous ROMs")
+    val ram = if (nes2) {
+      require(h(10) == 0 || (5 to 7).contains(h(10)), "Expected 0/2/4/8 KiB volatile PRG RAM")
+      if (h(10) == 0) 0 else 64 << h(10)
+    } else {
+      require(h(8) <= 1, "Expected at most one 8 KiB PRG RAM bank")
+      h(8) * 8192
+    }
     val prgSize = h(4) * 16384
-    require(bytes.length == 16 + prgSize + 8192, "Truncated ROM or unexpected trailing data")
+    require(bytes.length == 16 + prgSize + h(5) * 8192, "Truncated ROM or unexpected trailing data")
     val crc = new CRC32; crc.update(bytes, 16, bytes.length - 16)
-    NromImage(bytes.slice(16, 16 + prgSize), bytes.drop(16 + prgSize), (h(6) & 1) != 0, crc.getValue)
+    NromImage(bytes.slice(16, 16 + prgSize), bytes.drop(16 + prgSize), (h(6) & 1) != 0, crc.getValue, ram)
   }
 }

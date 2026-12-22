@@ -1,5 +1,6 @@
 #pragma once
 #include "model.h"
+#include "power_on.hpp"
 #include "VSplitCpuConsole.h"
 #ifdef FAMISOC_SOFTWARE_PPU
 #include "fast_ppu.hpp"
@@ -14,6 +15,7 @@ struct SplitWorker;
 void bindSplitContext(VerilatedContext& context);
 
 struct FamiModel {
+    FamiPowerOn power = defaultPower();
     VerilatedContext cpuContext;
     VerilatedContext ppuContext;
     std::unique_ptr<VSplitCpuConsole> cpu;

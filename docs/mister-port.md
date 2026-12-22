@@ -15,13 +15,13 @@ MiSTer 的 Quartus 顶层是 `sys_top`。板级文件 `FamiSoC.sv` 实现 `modul
 | 音频 | `pcmValid` 有效时锁存有符号 16 位 `pcm`，保持到下一样本，左右声道同值，`AUDIO_S=1`。 | 用有声测试 ROM 对照 48 kHz PCM 的频率、符号和双声道；加载或复位期间静音。 |
 | 双手柄 | 将 `joystick_0/1` 重排成 NES 的 A、B、Select、Start、上、下、左、右顺序，交给现有 `ControllerPorts`。在硬件生成入口包含此模块并连出 `putCycle`，复用 SoC 给 DMA 的 CPU 周期奇偶信号。 | 两端口分别读 `$4016/$4017`，验证锁存、连续读和复位。MiSTer 的方向位从 bit 0 起依次为右、左、下、上。 |
 
-PPU 的 `pixel.valid` 只在可见像素且该 dot 有效时拉高。直接把它接到 `CE_PIXEL` 会丢掉全部消隐时序。另一个边界是核心复位期间 `ppuEnable` 也为零。建议下载、冷启动等待和加载失败时，由板级逻辑继续输出空闲光栅，使用户始终能打开 OSD 重新选文件。调色板可共用既有 24 位表，在 AX4010 的 RGB565 截断之前取值。[PPU 时序](../src/main/scala/famisoc/ppu/PpuCore.scala) · [时钟使能](../src/main/scala/famisoc/NtscTiming.scala) · [调色板](../fpga/boards/alinx-ax4010/ax4010_palette.sv) · [手柄实现](../src/main/scala/famisoc/bus/ControllerPorts.scala) · [MiSTer 视频接口说明](https://mister-devel.github.io/MkDocs_MiSTer/developer/porting/)
+PPU 的 `pixel.valid` 只在可见像素且该 dot 有效时拉高。直接把它接到 `CE_PIXEL` 会丢掉全部消隐时序。冷复位和 NES-001 软复位期间 `ppuEnable` 为零。OSD 的 Console 选项默认为 Famicom，该模式下软复位保持 PPU 和视频时钟运行。建议下载、冷启动等待和加载失败时，由板级逻辑继续输出空闲光栅，使用户始终能打开 OSD 重新选文件。调色板可共用既有 24 位表，在 AX4010 的 RGB565 截断之前取值。[PPU 时序](../src/main/scala/famisoc/ppu/PpuCore.scala) · [时钟使能](../src/main/scala/famisoc/NtscTiming.scala) · [调色板](../fpga/boards/alinx-ax4010/ax4010_palette.sv) · [手柄实现](../src/main/scala/famisoc/bus/ControllerPorts.scala) · [MiSTer 视频接口说明](https://mister-devel.github.io/MkDocs_MiSTer/developer/porting/)
 
 ## 首版卡带与内存
 
 建议用 OSD 文件项 `F1,NES,Load cartridge;`。HPS（板上的 ARM）读取文件，FPGA 在 `hps_io.clk_sys` 域接收 `ioctl_download/index/wr/addr/dout`。选 8 位传输，写端无法接收下一字节时用 `ioctl_wait` 背压。首版可把接收器和卡带写端放在同一时钟域。这样无需给 Boot ROM 增加 SD 驱动或 FAT 文件系统。[HPS I/O 文档](https://mister-devel.github.io/MkDocs_MiSTer/developer/hps_io/) · [OSD 配置语法](https://mister-devel.github.io/MkDocs_MiSTer/developer/conf_str/)
 
-1. 按原生模拟器规则校验 16 字节 iNES 或 NES 2.0 头，只接收 NTSC、mapper/submapper 0、16 或 32 KiB PRG ROM、8 KiB CHR ROM、水平或垂直镜像。trainer、电池、四屏、CHR RAM 及显式卡带 RAM 等格式超出首版范围。
+1. 校验 16 字节 iNES 或 NES 2.0 头，首版板级加载器计划只接收 NTSC、mapper/submapper 0、16 或 32 KiB PRG ROM、8 KiB CHR ROM、水平或垂直镜像。trainer、电池、四屏、CHR RAM 及显式卡带 RAM 等格式超出板级首版范围。[原生模拟器](bus.md#卡带接口)已支持 CHR RAM 和显式易失 PRG RAM。
 2. 收到选定文件的下载开始信号后使当前卡带失效并复位游戏核。边收边写片内 RAM；下载结束且字节数完全匹配、最后一次写入已完成时才提交镜像、释放复位。截断、超长或不支持的文件回到可重选的空闲画面。游戏软复位保留已提交的卡带。
 3. PRG、CHR、CIRAM 分开，以支持 CPU 和 PPU 并行访问。16 KiB PRG 映射到 `$8000` 和 `$C000` 两处，32 KiB PRG 线性映射。CHR 在游戏运行时写保护。2 KiB CIRAM 的 A10 在垂直镜像时取 PPU A10，水平镜像时取 A11。
 
@@ -43,6 +43,6 @@ PPU 的 `pixel.valid` 只在可见像素且该 dot 有效时拉高。直接把�
 
 ## 扩展到更多游戏
 
-在 NROM 稳定后，可先加 CHR RAM 和 UxROM/CNROM 的 bank 切换。外部卡带存储应按 CPU 取指、DMA、PPU 取数与刷新同时发生时的最坏延迟设计。现有端口没有任意等待的 ready 握手，AX4010 的 256 字视频 burst 单是数据传输就约 5 µs，无法直接用于取指或逐 dot 取数。官方 NES 核心把 PPU/装载、CPU、存档分到不同 SDRAM 通道，可借鉴其调度。MMC3 还需要新增 mapper IRQ 输入并与 APU IRQ 合并，验证 PPU A12 边沿及滤波；电池存档另需 HPS 读写持久化文件。[现有总线与资源分析](fpga-resource-audit-2026-09-27.md) · [FamiSoC IRQ 接线](../src/main/scala/famisoc/FamiSoC.scala) · [官方 NES 核心的 SDRAM 接线](https://github.com/MiSTer-devel/NES_MiSTer/blob/master/NES.sv#L897-L929)
+在 NROM 稳定后，可先加 CHR RAM 和 UxROM/CNROM 的 bank 切换。外部卡带存储应按 CPU 取指、DMA、PPU 取数与刷新同时发生时的最坏延迟设计。现有端口没有任意等待的 ready 握手，AX4010 的 256 字视频 burst 单是数据传输就约 5 µs，无法直接用于取指或逐 dot 取数。官方 NES 核心把 PPU/装载、CPU、存档分到不同 SDRAM 通道，可借鉴其调度。MMC3 还需要实现 PPU A12 边沿滤波和 IRQ 计数器，并接入现有的 `cartridgeIrq` 输入。电池存档另需 HPS 读写持久化文件。[现有总线与资源分析](fpga-resource-audit-2026-09-27.md) · [FamiSoC IRQ 接线](../src/main/scala/famisoc/FamiSoC.scala) · [官方 NES 核心的 SDRAM 接线](https://github.com/MiSTer-devel/NES_MiSTer/blob/master/NES.sv#L897-L929)
 
 仓库自身使用 MIT。引入模板时记录上游版本、保留实际采用文件的许可与版权声明，发布 RBF 时一并准备对应源码和构建说明。官方模板仓库列 GPL-2.0，NES 核心仓库列 GPL-3.0。本方案只将后者作为接口参考。[FamiSoC 许可证](../LICENSE) · [模板许可证](https://github.com/MiSTer-devel/Template_MiSTer/blob/master/LICENSE) · [NES 核心许可证](https://github.com/MiSTer-devel/NES_MiSTer/blob/master/COPYING)

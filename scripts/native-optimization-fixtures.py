@@ -46,6 +46,9 @@ def fixture(tall, vertical):
     p = Program()
     p.label('reset')
     p.emit(0x78, 0xd8, 0xa2, 0xff, 0x9a)  # SEI, CLD, LDX, TXS
+    p.address(0x2c, 0x2002)  # Clear any initial VBlank, then wait for PPU warm-up.
+    for _ in range(2):
+        p.emit(0x2c, 2, 0x20, 0x10, 0xfb)  # BIT $2002, BPL -5
     p.write(0x2000, 0)
     p.write(0x2001, 0)
     p.address(0xad, 0x2002)

@@ -1,9 +1,11 @@
 #include "model.h"
+#include "power_on.hpp"
 #include "VNativeConsole.h"
 #include "verilated.h"
 #include <memory>
 
 struct FamiModel {
+    FamiPowerOn power = defaultPower();
     VerilatedContext context;
     std::unique_ptr<VNativeConsole> top;
     uint32_t expected = 0;
@@ -48,35 +50,68 @@ int fami_snapshot(FamiModel* m, FamiSnapshot* out) {
 }
 FamiModel* fami_create() { try { return new FamiModel; } catch (...) { return nullptr; } }
 void fami_destroy(FamiModel* m) { try { if(m) m->top->final(); delete m; } catch (...) {} }
-int fami_reset(FamiModel* m) {
+static int resetConsole(FamiModel* m, bool soft) {
     if(!m) return -1;
     try {
         m->capturing = false; m->expected = 0;
         m->top->buttons1 = 0; m->top->buttons2 = 0;
-        m->top->load = 0; m->top->reset = 1; m->tick(); m->tick();
-        m->top->reset = 0; m->top->clock = 0; m->top->eval();
+        auto& t = *m->top;
+        t.load = 0;
+        t.reset = 1;
+        t.power_softReset = soft;
+        if (!soft) {
+            preloadRam(t, m->power, [&] { m->tick(); });
+            preloadPpu(m->power, [&](bool palette, unsigned index, uint8_t value) {
+                t.power_address = index;
+                t.power_data = value;
+                t.power_loadOam = !palette;
+                t.power_loadPalette = palette;
+                m->tick();
+            });
+            t.power_loadOam = t.power_loadPalette = 0;
+        }
+        m->tick(); m->tick();
+        t.power_softReset = t.reset = t.clock = 0;
+        t.eval();
         return 0;
     } catch (...) { return -2; }
 }
+int fami_set_power(FamiModel* m, const FamiPowerOn* power) {
+    if (!m || !power || !validPower(*power)) return -1;
+    m->power = *power;
+    return 0;
+}
+
+static int power_on(FamiModel* m) { return resetConsole(m, false); }
+int fami_reset(FamiModel* m) { return resetConsole(m, true); }
+
 int fami_set_buttons(FamiModel* m, uint8_t pad1, uint8_t pad2) {
     if (!m) return -1;
     m->top->buttons1 = pad1; m->top->buttons2 = pad2;
     return 0;
 }
 int fami_load(FamiModel* m, const uint8_t* prg, uint32_t size, const uint8_t* chr, uint32_t vertical) {
-    if(!m || !prg || !chr || (size != 16384 && size != 32768) || vertical > 1) return -1;
+    return chr ? fami_load_nrom(m, prg, size, chr, vertical, 0) : -1;
+}
+int fami_load_nrom(FamiModel* m, const uint8_t* prg, uint32_t size, const uint8_t* chr,
+                   uint32_t vertical, uint32_t ramSize) {
+    if (!m || !prg || (size != 16384 && size != 32768) || vertical > 1 ||
+        (ramSize && ramSize != 2048 && ramSize != 4096 && ramSize != 8192)) return -1;
     try {
         auto& t = *m->top;
+        configurePower(t, m->power);
         t.reset = 1; t.prg32 = size == 32768; t.vertical = vertical;
+        t.prgRamMask = ramSize ? ramSize - 1 : 0;
+        t.chrRam = !chr;
         t.load = 1;
         for(uint32_t bank = 0; bank < 2; ++bank) {
             t.loadChr = bank;
             const auto count = bank ? 8192u : size;
             for(uint32_t i = 0; i < count; ++i) {
-                t.loadAddress = i; t.loadData = bank ? chr[i] : prg[i]; m->tick();
+                t.loadAddress = i; t.loadData = bank ? (chr ? chr[i] : 0) : prg[i]; m->tick();
             }
         }
-        return fami_reset(m);
+        return power_on(m);
     } catch (...) { return -2; }
 }
 int fami_run(FamiModel* m, uint32_t dots, uint16_t* pixels, FamiBatch* out) {

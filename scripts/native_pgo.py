@@ -52,7 +52,7 @@ def train(app, baseline, destination, cache_root):
     if not WINDOWS:
         settings["CMAKE_CXX_COMPILER"] = compiler
     sources = ([p for p in source.iterdir() if p.suffix in (".cpp", ".h", ".hpp", ".cmake", ".in")] if split
-               else [source / p for p in ("model.cpp", "platform.cpp", "model.h")])
+               else [source / p for p in ("model.cpp", "platform.cpp", "model.h", "power_on.hpp")])
     inputs = [*rtl.rglob("*.sv"), exe, source / "CMakeLists.txt", *sources, *[ROOT / p for p in (
         "scripts/native_pgo.py", "scripts/native.py", "scripts/common.py",
         "scripts/native-optimization-fixtures.py", "scripts/native-deps.json")]]

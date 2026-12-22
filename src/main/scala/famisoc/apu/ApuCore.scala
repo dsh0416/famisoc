@@ -32,7 +32,8 @@ class ApuDebug extends Bundle {
 }
 
 /** Four-channel digital 2A03 APU plus $4011 DAC, independent of instruction execution. */
-class ApuCore extends Module {
+class ApuCore(configurable: Boolean = false) extends Module {
+  val power = if (configurable) Some(IO(Input(new famisoc.PowerOn))) else None
   val io = IO(new Bundle {
     val cpuEnable = Input(Bool())
     val bus = new ApuBus
@@ -40,9 +41,10 @@ class ApuCore extends Module {
     val debug = Output(new ApuDebug)
     val dma = new DmcMemoryPort
   })
-  val phase = RegInit(false.B)
+  val phase = RegInit(power.map(_.putFirst).getOrElse(false.B))
   val enables = RegInit(0.U(4.W))
   val dmc = Module(new Dmc)
+  dmc.io.reloadOnReset := power.map(_.dmcReload).getOrElse(false.B)
   dmc.io.cpuEnable := io.cpuEnable; dmc.io.putCycle := phase
   dmc.io.bus.address := io.bus.address; dmc.io.bus.writeData := io.bus.writeData
   dmc.io.bus.write := io.bus.write; dmc.io.bus.read := false.B

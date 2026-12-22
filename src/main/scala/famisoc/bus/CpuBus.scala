@@ -35,6 +35,7 @@ class DevicePort extends Bundle {
 
 /** NTSC CPU address router. CPU execution and DMA arbitration live above it. */
 class CpuBus(dmaDecoder: Boolean = false) extends Module {
+  val power = if (dmaDecoder) Some(IO(Input(new famisoc.PowerOn))) else None
   val io = IO(new Bundle {
     val rawCpuAddress = if (dmaDecoder) Some(Input(UInt(16.W))) else None
     val dmaReadData = Output(UInt(8.W))
@@ -107,12 +108,16 @@ class CpuBus(dmaDecoder: Boolean = false) extends Module {
   io.oamDmaWrite := write && address === "h4014".U
   io.oamDmaPage := writeData
 
-  val ram = Module(new CpuRam)
+  val loading = power.map(p => reset.asBool && !p.softReset && p.loadRam).getOrElse(false.B)
+  val ram = withReset(reset.asBool && !loading) { Module(new CpuRam) }
   ram.io.readEnable := preparing && io.cpu.valid && !io.cpu.write && io.cpu.address < "h2000".U
   ram.io.readAddress := io.cpu.address(10, 0)
-  ram.io.writeEnable := write && ramSelected
+  ram.io.writeEnable := loading || (write && ramSelected)
   ram.io.writeAddress := address(10, 0)
   ram.io.writeData := writeData
+  power.foreach { p =>
+    when(loading) { ram.io.writeAddress := p.address; ram.io.writeData := p.data }
+  }
   val data = WireDefault(0.U(8.W))
   val mask = WireDefault(0.U(8.W))
   when(read) {

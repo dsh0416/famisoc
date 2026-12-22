@@ -96,7 +96,7 @@ object RomAudio extends ChiselSim {
     val hex = rom.writePrgHex(Paths.get("generated/rom-audio"))
     println(f"NROM: PRG=${rom.prg.length}, CHR=${rom.chr.length}, CRC32=${rom.crc32}%08X")
     println("Audio-only diagnostic: PPU VBlank/NMI stub, no rendering or buttons. Pre-rendering before playback; not real-time emulation.")
-    simulate(new RomAudioHarness(rom.prg.length, hex.toString),
+    simulate(new RomAudioHarness(rom.prg.length, hex.toString, rom.prgRamSize),
       settings = AudioSimulation.fastSettings[RomAudioHarness]) { dut =>
       val result = RomAudioRendering.render(dut, sampleCount, trace)
       PcmWave.write(output, result.samples)

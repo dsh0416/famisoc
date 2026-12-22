@@ -27,12 +27,12 @@ class SoCBusSpec extends AnyFlatSpec with ChiselSim {
       dut.capture.pcmAddress.poke(0); dut.capture.dacAddress.poke(0)
       dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
       var reader = new CaptureReader(dut, dut.capture, true)
-      def edge(): Long = ((reader.master + 6) / 12 + 1) * 12
+      def edge(): Long = ((reader.master + 8) / 12 + 1) * 12
       def write(address: Int, data: Int): Unit = {
         val at = edge()
         io.cpu.address.poke(address); io.cpu.writeData.poke(data); io.cpu.write.poke(true); io.cpu.valid.poke(true)
-        reader.runTo(at - 7); io.cpu.prepare.expect(true); io.cpu.accept.expect(false)
-        reader.runTo(at - 6)
+        reader.runTo(at - 9); io.cpu.prepare.expect(true); io.cpu.accept.expect(false)
+        reader.runTo(at - 8)
         // The bus owns a snapshot now; the master may release/change its pins.
         io.cpu.valid.poke(false); io.cpu.address.poke(0x4011); io.cpu.writeData.poke(0)
         reader.runTo(at - 1); io.cpu.accept.expect(true)
@@ -41,8 +41,8 @@ class SoCBusSpec extends AnyFlatSpec with ChiselSim {
       def read(address: Int, expected: Int): Unit = {
         val at = edge()
         io.cpu.address.poke(address); io.cpu.write.poke(false); io.cpu.valid.poke(true)
-        reader.runTo(at - 7); io.cpu.prepare.expect(true)
-        reader.runTo(at - 6); io.cpu.valid.poke(false); io.cpu.address.poke(0x4011)
+        reader.runTo(at - 9); io.cpu.prepare.expect(true)
+        reader.runTo(at - 8); io.cpu.valid.poke(false); io.cpu.address.poke(0x4011)
         reader.runTo(at - 1); io.cpu.accept.expect(true); io.cpu.readData.expect(expected)
         reader.runTo(at); io.cpu.valid.poke(false)
       }

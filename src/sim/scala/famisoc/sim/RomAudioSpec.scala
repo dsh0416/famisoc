@@ -7,6 +7,12 @@ import javax.imageio.ImageIO
 import org.scalatest.flatspec.AnyFlatSpec
 
 object AudioTestRom {
+  // Match the Zig fixtures. Clear the power-on flag and poll two VBlanks
+  // before writing registers protected by the PPU warm-up interval.
+  val startup = Seq(0x78, 0xd8, 0xa2, 0xff, 0x9a, 0x2c, 2, 0x20,
+    0x2c, 2, 0x20, 0x10, 0xfb, 0x2c, 2, 0x20, 0x10, 0xfb)
+  val loopOffset = startup.length + 5
+
   /** Original tiny test program, no commercial ROM data. NMI starts a pulse. */
   def bytes(banks: Int = 1, nes2: Boolean = true): Array[Byte] = {
     val image = Array.fill[Byte](16 + banks * 16384 + 8192)(0)
@@ -15,7 +21,8 @@ object AudioTestRom {
     }
     def put(offset: Int, code: Int*): Unit = code.zipWithIndex.foreach { case (b, i) => image(16 + offset + i) = b.toByte }
     val page = if (banks == 1) 0xc0 else 0x80
-    put(0, 0x78, 0xd8, 0xa2, 0xff, 0x9a, 0xa9, 0x80, 0x8d, 0x00, 0x20, 0x4c, 0x0a, page)
+    put(0, startup: _*)
+    put(startup.length, 0xa9, 0x80, 0x8d, 0x00, 0x20, 0x4c, loopOffset, page)
     put(0x100, 0x48, 0xa9, 0x01, 0x8d, 0x15, 0x40,
       0xa9, 0xbf, 0x8d, 0x00, 0x40, 0xa9, 0x08, 0x8d, 0x01, 0x40,
       0xa9, 0xfd, 0x8d, 0x02, 0x40, 0xa9, 0x08, 0x8d, 0x03, 0x40, 0x68, 0x40)
@@ -43,7 +50,18 @@ class RomImageSpec extends AnyFlatSpec {
     val vertical = AudioTestRom.bytes(); vertical(6) = 1
     assert(NromImage.parse(vertical).vertical)
     val legacyRam = AudioTestRom.bytes(nes2 = false); legacyRam(8) = 1
+    assert(NromImage.parse(legacyRam).prgRamSize == 8192)
+    legacyRam(8) = 2
     intercept[IllegalArgumentException](NromImage.parse(legacyRam))
+    val chrRam = AudioTestRom.bytes().dropRight(8192)
+    chrRam(5) = 0
+    intercept[IllegalArgumentException](NromImage.parse(chrRam))
+    chrRam(11) = 7
+    for (shift <- 5 to 7) {
+      chrRam(10) = shift.toByte
+      val rom = NromImage.parse(chrRam)
+      assert(rom.chrRam && rom.prgRamSize == (64 << shift))
+    }
   }
   "PCM WAV" should "round-trip signed samples without requiring an audio device" in {
     val path = Paths.get("generated/audio/pcm-roundtrip.wav")
@@ -81,11 +99,11 @@ class RomAudioSpec extends AnyFlatSpec with ChiselSim {
         settings = AudioSimulation.settings[RomAudioHarness]) { dut =>
         val result = RomAudioRendering.render(dut, 4800, Paths.get(s"generated/audio/test-nrom$banks.apu.csv"))
         assert(result.samples.length == 4800)
-        assert(result.frames == 6 && result.nmis == 6)
-        assert(result.writes == 30)
+        assert(result.frames == 6 && result.nmis == 4)
+        assert(result.writes == 20)
         assert(result.samples.exists(s => math.abs(s.toInt) > 100))
         assert(!result.samples.exists(s => s == Short.MinValue || s == Short.MaxValue))
-        val loop = if (banks == 1) 0xc00a else 0x800a
+        val loop = (if (banks == 1) 0xc000 else 0x8000) + AudioTestRom.loopOffset
         assert(result.pc >= loop && result.pc <= loop + 2)
         PcmWave.write(Paths.get(s"generated/audio/test-nrom$banks.wav"), result.samples)
       }
@@ -106,11 +124,11 @@ class FastRomAudioSpec extends AnyFlatSpec with ChiselSim {
         val result = FastRomAudioRendering.render(dut, 4800,
           Paths.get(s"generated/audio/test-fast-nrom$banks.apu.csv"))
         assert(result.samples.length == 4800)
-        assert(result.frames == 6 && result.nmis >= 5 && result.nmis <= 6)
-        assert(result.writes == 30)
+        assert(result.frames == 6 && result.nmis == 4)
+        assert(result.writes == 20)
         assert(result.samples.exists(s => math.abs(s.toInt) > 100))
         assert(!result.samples.exists(s => s == Short.MinValue || s == Short.MaxValue))
-        val loop = if (banks == 1) 0xc00a else 0x800a
+        val loop = (if (banks == 1) 0xc000 else 0x8000) + AudioTestRom.loopOffset
         assert(result.pc >= loop && result.pc <= loop + 2)
         if (banks == 1) {
           val frame = Paths.get("generated/video/test-fast-nrom.png")

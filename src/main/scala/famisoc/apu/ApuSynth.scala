@@ -6,7 +6,8 @@ import chisel3._
   * Enable must pulse every 12 master clocks, independently of CPU bus activity.
   * PCM has no backpressure: a consumer must accept each valid sample or use a FIFO.
   */
-class ApuAudio extends Module {
+class ApuAudio(configurable: Boolean = false) extends Module {
+  val power = if (configurable) Some(IO(Input(new famisoc.PowerOn))) else None
   val io = IO(new Bundle {
     val bus = new ApuBus
     val cpuEnable = Input(Bool())
@@ -17,7 +18,8 @@ class ApuAudio extends Module {
     val pcm = Output(SInt(16.W))
     val dma = new DmcMemoryPort
   })
-  val core = Module(new ApuCore)
+  val core = Module(new ApuCore(configurable))
+  power.foreach(cfg => core.power.get := cfg)
   core.io.cpuEnable := io.cpuEnable
   core.io.bus <> io.bus
   io.dma <> core.io.dma

@@ -39,6 +39,19 @@ API uint32_t fami_threads(void);
 API FamiModel* fami_create(void);
 API void fami_destroy(FamiModel*);
 API int fami_load(FamiModel*, const uint8_t* prg, uint32_t prg_size, const uint8_t* chr, uint32_t vertical);
+/* A null CHR image selects 8 KiB of volatile CHR-RAM. PRG-RAM sizes are
+ * zero, 2048, 4096 or 8192 bytes. Only a new load clears cartridge RAM. */
+API int fami_load_nrom(FamiModel*, const uint8_t* prg, uint32_t prg_size, const uint8_t* chr,
+                       uint32_t vertical, uint32_t prg_ram_size);
+/* Configuration is copied, then sampled at the next ROM load. PPU flags:
+ * bit 7 VBlank, bit 5 overflow, bit 0 odd frame. dot_offset is 0..2. */
+typedef struct {
+    uint8_t nes, put_first, dmc_reload, dot_offset, late_strobe;
+    uint8_t ane_mask, lxa_mask, ppu_flags;
+    uint8_t ram[2048], oam[256], palette[32];
+} FamiPowerOn;
+API int fami_set_power(FamiModel*, const FamiPowerOn*);
+/* Reset button: CPU/APU on both machines, PPU only on NES-001. */
 API int fami_reset(FamiModel*);
 /* Worker-thread input: bits A, B, Select, Start, Up, Down, Left, Right. */
 API int fami_set_buttons(FamiModel*, uint8_t pad1, uint8_t pad2);

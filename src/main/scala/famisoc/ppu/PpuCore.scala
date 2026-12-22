@@ -39,6 +39,20 @@ class PpuDebug extends Bundle {
   val status = UInt(8.W)
 }
 
+/** The parent only asserts the PPU's reset on power-up or a front-loader
+  * reset. Famicom's reset button leaves the entire PPU running. The native
+  * loader seeds OAM and palette RAM through the existing memory write ports
+  * while holding cold reset, independently of CPU register accesses.
+  */
+class PpuPowerOn extends Bundle {
+  val softReset = Bool()
+  val flags = UInt(8.W) // 7 = VBlank, 5 = overflow, 1 = board RAM image, 0 = frame parity
+  val loadOam = Bool()
+  val loadPalette = Bool()
+  val address = UInt(8.W)
+  val data = UInt(8.W)
+}
+
 /** NTSC 2C02 register file, raster timing, background and sprite renderer.
   *
   * Background fetches follow the real eight-dot sequence, including loopy
@@ -46,9 +60,10 @@ class PpuDebug extends Bundle {
   * selects the first eight sprites for each scanline and supports 8x8/8x16
   * patterns, flipping, priority, clipping, sprite-zero hit and overflow.
   */
-class PpuCore(inspector: Boolean = false) extends Module {
+class PpuCore(inspector: Boolean = false, preload: Boolean = false) extends Module {
   val io = IO(new Bundle {
     val enable = Input(Bool())
+    val power = Input(new PpuPowerOn)
     val cpu = Flipped(new DevicePort)
     val memory = new PpuMemoryPort
     val nmi = Output(Bool())
@@ -58,13 +73,18 @@ class PpuCore(inspector: Boolean = false) extends Module {
     val inspectData = if (inspector) Some(Output(UInt(6.W))) else None
   })
 
+  val coldReset = reset.asBool && !io.power.softReset
+  // Native models always receive a complete RAM image. A board opting in
+  // holds bit 1 throughout cold reset and supplies all 32 + 256 bytes.
+  val seedMemory = if (inspector) true.B else if (preload) io.power.flags(1) else false.B
+  val warmingUp = RegInit(true.B)
   val control = RegInit(0.U(8.W))
   val maskWrite = RegInit(0.U(8.W))
   val mask = RegInit(0.U(8.W))
   when(io.enable) { mask := maskWrite }
-  val vblank = RegInit(false.B)
+  val vblank = withReset(coldReset) { RegInit(io.power.flags(7)) }
   val spriteZeroHit = RegInit(false.B)
-  val spriteOverflow = RegInit(false.B)
+  val spriteOverflow = withReset(coldReset) { RegInit(io.power.flags(5)) }
   val overflowEvent = WireDefault(false.B)
   val overflowPending = RegEnable(overflowEvent, false.B, io.enable)
   when(io.enable && overflowPending) { spriteOverflow := true.B }
@@ -77,12 +97,12 @@ class PpuCore(inspector: Boolean = false) extends Module {
   for (group <- 0 until 3) {
     when(io.enable && latchAge(group) =/= 0.U) { latchAge(group) := latchAge(group) - 1.U }
   }
-  val oamAddress = RegInit(0.U(8.W))
+  val oamAddress = withReset(coldReset) { RegInit(0.U(8.W)) }
   val cpuRegister = io.cpu.address(2, 0)
   // A synchronous read/write CPU port plus a streaming renderer read port lets
   // Cyclone-class FPGAs place OAM in one true-dual-port block RAM.
   val oam = SyncReadMem(32, Vec(8, UInt(8.W)))
-  val firstOamRow = RegInit(VecInit(Seq.fill(8)(0.U(8.W))))
+  val firstOamRow = withReset(coldReset && !seedMemory) { RegInit(VecInit(Seq.fill(8)(0.U(8.W)))) }
   val corruptOam = WireDefault(false.B)
   val corruptRow = WireDefault(0.U(5.W))
   val oamRendering = Wire(Bool())
@@ -90,9 +110,12 @@ class PpuCore(inspector: Boolean = false) extends Module {
   // OAM's dynamic read buffer latches in the second half of a dot. CPU
   // reads see that latched byte, not the combinational row decoder output.
   val oamReadLatch = RegEnable(oamBus, 255.U, io.enable)
-  val cpuOamWrite = io.cpu.write && cpuRegister === 4.U && !oamRendering
-  val cpuOamAddress = Mux(io.cpu.write && cpuRegister === 3.U, io.cpu.writeData, oamAddress)
-  val oamWriteData = io.cpu.writeData & Mux(cpuOamAddress(1, 0) === 2.U, "he3".U, "hff".U)
+  val loadOam = coldReset && seedMemory && io.power.loadOam
+  val cpuOamWrite = loadOam || (!reset.asBool && io.cpu.write && cpuRegister === 4.U && !oamRendering)
+  val cpuOamAddress = Mux(loadOam, io.power.address,
+    Mux(io.cpu.write && cpuRegister === 3.U, io.cpu.writeData, oamAddress))
+  val oamWriteData = Mux(loadOam, io.power.data, io.cpu.writeData) &
+    Mux(cpuOamAddress(1, 0) === 2.U, "he3".U, "hff".U)
   val rowWrite = Wire(Vec(8, UInt(8.W)))
   val rowMask = Wire(Vec(8, Bool()))
   for (i <- 0 until 8) {
@@ -101,11 +124,11 @@ class PpuCore(inspector: Boolean = false) extends Module {
     when(cpuOamWrite && cpuOamAddress === i.U) { firstOamRow(i) := oamWriteData }
   }
   val cpuOamRow = oam.readWrite(Mux(corruptOam, corruptRow, cpuOamAddress(7, 3)), rowWrite,
-    rowMask, !reset.asBool, cpuOamWrite || corruptOam)
+    rowMask, !reset.asBool || loadOam, cpuOamWrite || corruptOam)
   val cpuOamData = cpuOamRow(RegNext(cpuOamAddress(2, 0)))
 
   // 2C02 scrolling registers: current v, temporary t, fine X and write latch.
-  val v = RegInit(0.U(15.W))
+  val v = withReset(coldReset) { RegInit(0.U(15.W)) }
   val t = RegInit(0.U(15.W))
   val fineX = RegInit(0.U(3.W))
   val secondWrite = RegInit(false.B)
@@ -115,8 +138,8 @@ class PpuCore(inspector: Boolean = false) extends Module {
   val dataReadPipeline = RegInit(0.U(3.W))
 
   val dot = RegInit(0.U(9.W))
-  val scanline = RegInit(261.U(9.W))
-  val oddFrame = RegInit(false.B)
+  val scanline = RegInit(0.U(9.W))
+  val oddFrame = RegInit(!io.power.softReset && io.power.flags(0))
   val frame = RegInit(0.U(32.W))
   val suppressVblank = RegInit(false.B)
   val suppressNmi = RegInit(false.B)
@@ -159,9 +182,9 @@ class PpuCore(inspector: Boolean = false) extends Module {
   val evaluationLatch = RegInit(255.U(8.W))
 
   val palette = Mem(32, UInt(6.W))
-  // Keep reset-visible zeroes without packing the palette into a wide register.
-  // A stored entry becomes visible only after it has been written since reset.
-  val paletteWritten = RegInit(0.U(32.W))
+  // Native models load all 32 physical bytes explicitly. Boards without an
+  // initializer mask unwritten entries until their first write since power-up.
+  val paletteWritten = withReset(coldReset) { RegInit(Fill(32, seedMemory)) }
   private def readPalette(index: UInt): UInt = Mux(paletteWritten(index), palette(index), 0.U(6.W))
   if (inspector) io.inspectData.get := readPalette(io.inspectAddress.get)
   def paletteIndex(address: UInt): UInt = {
@@ -238,8 +261,8 @@ class PpuCore(inspector: Boolean = false) extends Module {
   when(cpuDataRead) { dataReadPipeline := Cat(dataReadPipeline(1, 0), true.B) }
   // PPUCTRL drives the NMI gate while /WR is active, before the CPU's end of
   // M2 data/side-effect edge. This matters for short pulses at vblank's end.
-  when(io.cpu.writeStart && cpuRegister === 0.U) { control := io.cpu.writeData }
-  when(io.cpu.writeStart && cpuRegister === 1.U) { maskWrite := io.cpu.writeData }
+  when(io.cpu.writeStart && !warmingUp && cpuRegister === 0.U) { control := io.cpu.writeData }
+  when(io.cpu.writeStart && !warmingUp && cpuRegister === 1.U) { maskWrite := io.cpu.writeData }
 
   val latchAlive = Cat(Fill(2, latchAge(2) =/= 0.U), latchAge(1) =/= 0.U,
     Fill(5, latchAge(0) =/= 0.U))
@@ -269,6 +292,11 @@ class PpuCore(inspector: Boolean = false) extends Module {
   when(io.cpu.write) {
     ioLatch := io.cpu.writeData
     latchAge.foreach(_ := 1786840.U)
+  }
+  // Internal reset holds PPUCTRL, PPUMASK, scroll and address latches clear
+  // through the first pre-render dot 1. The I/O bus still sees every write.
+  val heldInReset = warmingUp && (cpuRegister < 2.U || cpuRegister === 5.U || cpuRegister === 6.U)
+  when(io.cpu.write && !heldInReset) {
     switch(cpuRegister) {
       is(0.U) {
         control := io.cpu.writeData
@@ -298,14 +326,13 @@ class PpuCore(inspector: Boolean = false) extends Module {
         }
         secondWrite := !secondWrite
       }
-      is(7.U) {
-        when(cpuPalette) {
-          val index = paletteIndex(cpuPpuAddress)
-          palette(index) := io.cpu.writeData(5, 0)
-          paletteWritten := paletteWritten.bitSet(index, true.B)
-        }
-      }
     }
+  }
+  val loadPalette = coldReset && seedMemory && io.power.loadPalette
+  when(loadPalette || (!reset.asBool && cpuDataWrite && cpuPalette)) {
+    val index = Mux(loadPalette, io.power.address(4, 0), paletteIndex(cpuPpuAddress))
+    palette(index) := Mux(loadPalette, io.power.data, io.cpu.writeData)(5, 0)
+    paletteWritten := paletteWritten.bitSet(index, true.B)
   }
   when(io.cpu.read) {
     switch(cpuRegister) {
@@ -331,7 +358,14 @@ class PpuCore(inspector: Boolean = false) extends Module {
   val evaluating = rendering && scanline < 240.U && dot >= 65.U && dot <= 256.U
   val evaluationRead = io.enable && evaluating && dot(0)
   val evaluationRow = oam.read(oamAddress(7, 3), evaluationRead)
-  val evaluationData = evaluationRow(RegEnable(oamAddress(2, 0), evaluationRead))
+  val evaluationByte = evaluationRow(RegEnable(oamAddress(2, 0), evaluationRead))
+  // SyncReadMem only guarantees data on the next clock. The dot-clocked
+  // model consumes it immediately, the master-clocked model three ticks later.
+  val evaluationValid = RegNext(evaluationRead, false.B)
+  val heldByte = RegInit(0.U(8.W))
+  when(io.enable) { heldByte := 0.U }
+    .elsewhen(evaluationValid) { heldByte := evaluationByte }
+  val evaluationData = Mux(evaluationValid, evaluationByte, heldByte)
   val inRange = scanline >= evaluationData && (scanline - evaluationData) < spriteHeight
   oamBus := Mux(evaluating && !dot(0), evaluationData, evaluationLatch)
   when(renderingLine && dot >= 2.U && dot <= 64.U) { oamBus := 255.U }
@@ -490,6 +524,7 @@ class PpuCore(inspector: Boolean = false) extends Module {
       vblank := true.B; suppressNmi := false.B
     }
     when(scanline === 261.U && dot === 1.U) {
+      warmingUp := false.B
       vblank := false.B
       spriteZeroHit := false.B
       spriteOverflow := false.B

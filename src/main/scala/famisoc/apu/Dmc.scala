@@ -16,6 +16,7 @@ class DmcMemoryPort extends Bundle {
 class Dmc extends Module {
   val io = IO(new Bundle {
     val cpuEnable = Input(Bool())
+    val reloadOnReset = Input(Bool())
     val putCycle = Input(Bool())
     val bus = new ApuBus
     val memory = new DmcMemoryPort
@@ -35,7 +36,7 @@ class Dmc extends Module {
   val bits = RegInit(7.U(3.W))
   val silent = RegInit(true.B)
   val level = RegInit(0.U(7.W))
-  val timer = RegInit(213.U(8.W))
+  val timer = RegInit(Mux(io.reloadOnReset, 0.U(8.W), 213.U(8.W)))
   val loadDelay = RegInit(0.U(3.W))
   val abortPending = RegInit(false.B)
   val abortPulse = RegInit(false.B)

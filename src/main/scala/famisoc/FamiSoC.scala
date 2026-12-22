@@ -32,7 +32,9 @@ class BusSoC extends Module {
   */
 class FamiSoC extends Module {
   val io = IO(new Bundle {
+    val power = Input(new PowerOn)
     val nmi = Input(Bool())
+    val cartridgeIrq = Input(Bool())
     val ppu = new DevicePort; val controllers = new DevicePort; val cartridge = new DevicePort
     val cpuEnable = Output(Bool()); val ppuEnable = Output(Bool()); val apuEnable = Output(Bool())
     val putCycle = Output(Bool())
@@ -41,13 +43,17 @@ class FamiSoC extends Module {
     val mixed = Output(UInt(16.W)); val pcmValid = Output(Bool()); val pcm = Output(SInt(16.W))
   })
 
-  val timing = Module(new NtscTiming)
-  val cpu = Module(new Cpu6502)
+  val timing = Module(new NtscTiming(configurable = true))
+  timing.io.power.get := io.power
+  val cpu = Module(new Cpu6502(configurable = true))
+  cpu.power.get := io.power
+  cpu.sampleNmi.get := timing.io.ppuEnable
   val dma = Module(new CpuDma)
   val bus = Module(new CpuBus(dmaDecoder = true))
-  val audio = Module(new ApuAudio)
-  val cycleOdd = RegInit(false.B)
-  when(timing.io.cpuEnable) { cycleOdd := !cycleOdd }
+  bus.power.get := io.power
+  val audio = Module(new ApuAudio(configurable = true))
+  audio.power.get := io.power
+  val cycleOdd = audio.io.debug.cpuPhase
   io.putCycle := cycleOdd
 
   bus.io.cpuEnable := timing.io.cpuEnable
@@ -60,13 +66,14 @@ class FamiSoC extends Module {
   dma.io.cpuEnable := timing.io.cpuEnable; dma.io.putCycle := cycleOdd
   dma.io.oamStart := bus.io.oamDmaWrite; dma.io.oamPage := bus.io.oamDmaPage
 
-  cpu.io.irq := audio.io.irq; cpu.io.nmi := io.nmi
+  val irq = audio.io.irq || io.cartridgeIrq
+  cpu.io.irq := irq; cpu.io.nmi := io.nmi
   bus.io.apu <> audio.io.bus
   bus.io.ppu <> io.ppu; bus.io.controllers <> io.controllers; bus.io.cartridge <> io.cartridge
   audio.io.cpuEnable := timing.io.apuEnable
 
   io.cpuEnable := timing.io.cpuEnable; io.ppuEnable := timing.io.ppuEnable; io.apuEnable := timing.io.apuEnable
-  io.dmaActive := dma.io.active; io.openBus := bus.io.openBus; io.irq := audio.io.irq
+  io.dmaActive := dma.io.active; io.openBus := bus.io.openBus; io.irq := irq
   io.cpuDebug := cpu.io.debug; io.apuDebug := audio.io.debug
   io.mixed := audio.io.mixed; io.pcmValid := audio.io.pcmValid; io.pcm := audio.io.pcm
 }

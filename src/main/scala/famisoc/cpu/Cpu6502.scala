@@ -45,7 +45,9 @@ class CpuDebug extends Bundle {
   * instructions retain their addressing, dummy accesses and NMOS bus quirks;
   * the twelve KIL opcodes stop the core until reset.
   */
-class Cpu6502 extends Module {
+class Cpu6502(configurable: Boolean = false) extends Module {
+  val power = if (configurable) Some(IO(Input(new famisoc.PowerOn))) else None
+  val sampleNmi = if (configurable) Some(IO(Input(Bool()))) else None
   val io = IO(new Bundle {
     val bus = Flipped(new CpuPort)
     val irq = Input(Bool())
@@ -56,9 +58,13 @@ class Cpu6502 extends Module {
 
   val C = 0; val Z = 1; val I = 2; val D = 3; val B = 4; val U = 5; val V = 6; val N = 7
   // Reset performs three non-writing stack cycles, taking S from $00 to $FD.
-  val pc = RegInit(0.U(16.W)); val sp = RegInit(0.U(8.W))
-  val a = RegInit(0.U(8.W)); val x = RegInit(0.U(8.W)); val y = RegInit(0.U(8.W))
-  val p = RegInit("h24".U(8.W)); val opcode = RegInit(0.U(8.W))
+  val soft = power.map(_.softReset).getOrElse(false.B)
+  val (pc, sp, a, x, y, p) = withReset(reset.asBool && !soft) {
+    (RegInit(0.U(16.W)), RegInit(0.U(8.W)), RegInit(0.U(8.W)),
+      RegInit(0.U(8.W)), RegInit(0.U(8.W)), RegInit("h24".U(8.W)))
+  }
+  when(reset.asBool && soft) { p := p | 4.U }
+  val opcode = RegInit(0.U(8.W))
   val operand = Reg(UInt(8.W)); val low = Reg(UInt(8.W)); val pointer = Reg(UInt(8.W))
   val effective = Reg(UInt(16.W)); val baseHigh = Reg(UInt(8.W)); val memoryData = Reg(UInt(8.W))
   val originalMemoryData = Reg(UInt(8.W))
@@ -73,8 +79,10 @@ class Cpu6502 extends Module {
     operation === CpuOperation.Rra || operation === CpuOperation.Isc
   val pageCross = RegInit(false.B); val interruptVector = RegInit("hfffe".U(16.W))
   val interruptBreak = RegInit(false.B)
-  val nmiLast = RegNext(io.nmi, false.B); val nmiPending = RegInit(false.B)
-  when(io.nmi && !nmiLast) { nmiPending := true.B }
+  val sample = sampleNmi.getOrElse(true.B)
+  val nmiLast = RegEnable(io.nmi, false.B, sample)
+  val nmiPending = RegInit(false.B)
+  when(sample && io.nmi && !nmiLast) { nmiPending := true.B }
 
   private val states = chisel3.util.Enum(53)
   val Seq(reset0, reset1, resetStack0, resetStack1, resetStack2, vectorLow, vectorHigh,
@@ -148,7 +156,8 @@ class Cpu6502 extends Module {
         val combined = a & value; val result = Cat(p(C), combined(7, 1))
         a := result; p := Cat(result(7), result(6) ^ result(5), p(5, 2), result === 0.U, result(6))
       }.elsewhen(operation === CpuOperation.Xaa || operation === CpuOperation.Lxa) {
-        val result = (a | "hee".U) & value & Mux(operation === CpuOperation.Xaa, x, "hff".U)
+        val magic = power.map(cfg => Mux(operation === CpuOperation.Xaa, cfg.aneMask, cfg.lxaMask)).getOrElse("hee".U)
+        val result = (a | magic) & value & Mux(operation === CpuOperation.Xaa, x, "hff".U)
         a := result; when(operation === CpuOperation.Lxa) { x := result }; setNZ(result)
       }.elsewhen(operation === CpuOperation.Axs) {
         val result = (a & x) - value

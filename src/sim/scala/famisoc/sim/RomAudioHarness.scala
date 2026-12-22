@@ -5,6 +5,7 @@ import chisel3.util._
 import chisel3.util.experimental.loadMemoryFromFileInline
 import famisoc.FamiSoC
 import famisoc.bus.DevicePort
+import famisoc.cart.NromPrg
 
 /** NOT a PPU implementation. Only the frame clock, $2000 NMI enable,
   * $2002 read-to-clear and PPU I/O latch needed for pre-PPU audio bring-up.
@@ -52,7 +53,7 @@ class AudioObservedSoC extends FamiSoC {
 }
 
 /** ROM and bounded capture rings execute inside Verilator, not via per-cycle IPC. */
-class RomAudioHarness(prgSize: Int, hexFile: String) extends Module {
+class RomAudioHarness(prgSize: Int, hexFile: String, prgRamSize: Int = 0) extends Module {
   require(prgSize == 16384 || prgSize == 32768)
   val pcmAddress = IO(Input(UInt(12.W)))
   val pcmData = IO(Output(UInt(512.W)))
@@ -65,6 +66,7 @@ class RomAudioHarness(prgSize: Int, hexFile: String) extends Module {
   val frames = IO(Output(UInt(32.W)))
   val nmis = IO(Output(UInt(32.W)))
   val soc = Module(new AudioObservedSoC)
+  soc.io.power := famisoc.PowerOn.defaults
   val ppu = Module(new AudioPpuStub)
   ppu.io.bus <> soc.io.ppu
   ppu.io.enable := soc.io.ppuEnable
@@ -73,13 +75,13 @@ class RomAudioHarness(prgSize: Int, hexFile: String) extends Module {
   val controllers = Module(new famisoc.bus.ControllerPorts)
   val putCycle = RegInit(false.B)
   when(soc.io.cpuEnable) { putCycle := !putCycle }
+  controllers.io.nesMode := false.B
   controllers.io.bus <> soc.io.controllers
   controllers.io.cpuEnable := soc.io.cpuEnable; controllers.io.putCycle := putCycle
   controllers.io.buttons := VecInit(0.U(8.W), 0.U(8.W))
-  val rom = Mem(prgSize, UInt(8.W))
-  loadMemoryFromFileInline(rom, hexFile.replace('\\', '/'))
-  soc.io.cartridge.readData := rom(soc.io.cartridge.address(log2Ceil(prgSize) - 1, 0))
-  soc.io.cartridge.readMask := Mux(soc.io.cartridge.address >= "h8000".U, "hff".U, 0.U)
+  val prg = new NromPrg(soc.io.cartridge, (prgSize == 32768).B, (prgRamSize - 1).max(0).U, prgSize)
+  loadMemoryFromFileInline(prg.rom, hexFile.replace('\\', '/'))
+  soc.io.cartridgeIrq := prg.irq
   val pcm = Mem(4096, UInt(16.W)); val count = RegInit(0.U(32.W))
   when(soc.io.pcmValid) { pcm(count(11, 0)) := soc.io.pcm.asUInt; count := count + 1.U }
   pcmCount := count

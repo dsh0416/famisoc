@@ -15,7 +15,9 @@ public:
     void advanceDot();
     void final() {}
 
-    bool clock{}, reset{}, load{}, vertical{};
+    bool clock{}, reset{}, load{}, vertical{}, chrRam{};
+    bool softReset{}, loadOam{}, loadPalette{};
+    uint8_t powerFlags{};
     uint16_t loadAddress{}, inspectAddress{}, ppuAddress{};
     uint8_t loadData{}, inspectData{}, ppuWriteData{};
     bool ppuReadStart{}, ppuWriteStart{}, ppuRead{}, ppuWrite{};
@@ -38,7 +40,7 @@ private:
         uint8_t fineX{}, readBuffer{}, addressLoad{}, dataReadPipeline{}, addressLatch{}, lastMemoryData{};
         bool secondWrite{};
         uint16_t dot{}, scanline{};
-        bool oddFrame{}, vblank{}, suppressVblank{}, statusVblank{}, suppressNmi{};
+        bool warmingUp{}, oddFrame{}, vblank{}, suppressVblank{}, statusVblank{}, suppressNmi{};
         uint8_t nmiDelay{};
         bool previousNmi{}, zeroHit{}, zeroPending{}, overflow{}, overflowPending{};
         uint8_t nextTile{}, nextAttribute{}, nextPatternLow{};

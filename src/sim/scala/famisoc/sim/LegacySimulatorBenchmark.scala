@@ -66,7 +66,7 @@ object LegacySimulatorBenchmark extends ChiselSim with PeekPokeAPI {
     println(s"Building live Verilator model; threads=$modelThreads")
 
     simulate(new FastRomAudioHarness(rom.prg.length, prgHex.toString, chrHex.toString, rom.vertical,
-      frameDumpDirectory = Some(directory.toString)),
+      frameDumpDirectory = Some(directory.toString), prgRamSize = rom.prgRamSize, chrRam = rom.chrRam),
       settings = AudioSimulation.fastSettings[FastRomAudioHarness]) { dut =>
       dut.sampleAddress.poke(0); dut.eventAddress.poke(0); dut.frameAddress.poke(0)
       dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)

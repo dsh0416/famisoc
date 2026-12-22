@@ -39,7 +39,8 @@ Linux 构建产物使用本地依赖安装前缀的 rpath；移动整个构建�
 停止、加载或重启 ROM 时清零。
 
 - **File → Open ROM** / **O**：系统文件选择器；也可拖入 `.nes`。
-- **Run → Restart** / **R**：销毁旧模型并从复位重载 ROM，无需编译。
+- **Run → Restart** / **R** 销毁旧模型并冷启动同一 ROM，无需编译。
+- **F2** 保留当前会话并软复位。默认 `--console famicom` 保持 PPU 运行，`--console nes` 同时复位 PPU。
 - **Run → Stop** / **S**：取消工作线程并清空音频。
 - **View → Screenshot** / **F12**：保存 256×240 PNG，默认 `famisoc.png`；`--screenshot path.png` 可指定路径。
 - **View → Regs / VRAM** / **F1**：打开或关闭独立寄存器与 VRAM 调试窗口。窗口内按 **1** 看两张图案表的 2-bit 灰度像素，按 **2** 看按当前调色板、属性表与镜像方式还原的四张名称表；也可点击视图标题切换。
@@ -58,8 +59,9 @@ Linux 构建产物使用本地依赖安装前缀的 rpath；移动整个构建�
 
 默认持续运行，`--seconds 0` 不设上限；有限时长范围为 `(0,120]`。
 `--scale` 为 1..8，默认 3。实时后端的 Verilator 模型使用一个线程，`FAMISOC_SPLIT_WORKERS` 控制 CPU 与 PPU 是否分开执行。整机 RTL 的构建线程数由 `FAMISOC_MODEL_THREADS` 设置（1–8，默认 1），直接运行整机程序时，`--verilator-threads` 须与构建值相同。
-模拟器支持第一手柄键盘输入，模型接口也可注入第二手柄。DMC 播放/DMA 已接入共享 RTL；
-板级手柄接线和更多 mapper 仍待实现。
+模拟器支持第一手柄键盘输入，模型接口也可注入第二手柄。MiSTer 板级封装接入两路手柄。
+同一端口连读时，Famicom 模式每次都移位，NES-001 模式保持同一位直到撤销读使能。
+机型、CPU/PPU 相位和 DMC 初值见[上电配置](architecture.md#上电配置)。
 
 ## 数据路径
 
@@ -89,6 +91,7 @@ mise run native:bench
 
 `native:test` 先执行最小 Verilator → 动态库 → Zig 冒烟，再检查 ROM/CLI、PCM、调色板、视口及模型会话生命周期。
 `native:reference` 通过旧 ChiselSim 快速 harness 生成原创音频/背景图案 ROM 的参考值；仍需该测试后端的 Linux 工具环境。
+两个测试 ROM 都先轮询 `$2002`，等两次 VBlank 后再配置 PPU。若目录中有引入 PPU 预热窗口之前的参考文件，请先重新运行 `mise run native:reference`。
 `native:compare` 比较两种 PRG 大小、两种 CIRAM 镜像的每张完整帧、原始像素快照、PCM、APU 写入顺序与 CPU 寄存器/周期/NMI/帧状态。
 没有游戏 ROM 被提交到仓库。
 
@@ -155,7 +158,7 @@ mise exec -- python scripts/native-split-compare.py
 
 脚本在临时目录中为三组实验装载同一个 Zig 前端。第一组执行 `NativeConsole` 整机模型，另两组分别设置 `FAMISOC_SPLIT_WORKERS=1` 和 `2` 运行同一个分区模型。每个 Verilator 实例使用一个模型线程。默认基线取自 CMake 的 `model-1` 构建目录，`--baseline`、`--split`、`--executable` 可指定已构建产物。计算相对速度时应给两种模型使用相同的编译器、优化级别、LTO 和 PGO 配置。
 
-脚本自动生成 8×16 sprite、PPU 寄存器连续读取与 OAM/DMC DMA、vblank 中反复开关 NMI、KIL 停机这四组 ROM。若已有 `native:reference` 生成的背景 ROM，脚本会一同使用，否则会生成 8×8 sprite ROM。用多个 `--rom` 可指定自己的游戏或测试场景。每个正常场景运行 0.1 模拟秒。校验包括批末 CPU 状态、完整及部分帧的像素、原始音频记录、APU 写入顺序及周期、VRAM/CPU RAM 快照和帧中 reset。脚本另起一次会话，按相同的手柄输入在有 NMI 上升沿的批次内逐 dot 核对计数变化。相同 Zig 前端另外捕获最终 PCM、每个完整帧和最后的帧缓冲。
+脚本每次生成五组 ROM，分别测试 8×8 和 8×16 精灵、PPU 寄存器连续读取与 OAM/DMC DMA、VBlank 中反复开关 NMI 和 KIL 停机。用多个 `--rom` 可指定自己的游戏或测试场景。每个正常场景运行 0.1 模拟秒。校验包括批末 CPU 状态、完整及部分帧的像素、原始音频记录、APU 写入顺序及周期、VRAM/CPU RAM 快照和帧中 reset。脚本另起一次会话，按相同的手柄输入在有 NMI 上升沿的批次内逐 dot 核对计数变化。相同 Zig 前端另外捕获最终 PCM、每个完整帧和最后的帧缓冲。
 
 加上 `--benchmark` 可在差分通过后用相同前端执行 headless 基准。计时阶段关闭捕获和逐批校验，并轮换各配置的顺序。可用 `--pgo-baseline <动态库路径>` 另外列出发行版 PGO 整机的吞吐。默认每轮预热 2 模拟秒、测量 10 模拟秒，共 3 轮。下面的短基准每轮测量 1 模拟秒。
 
@@ -185,7 +188,9 @@ PPU 工作线程的计算与这些主线程时间重叠。表中的吞吐来自�
 mise run native:run -- --rom path/to/game.nes
 ```
 
-这个入口默认使用两个工作线程和本机训练的 PGO。CPU、APU、OAM/DMC DMA 运行分区 RTL，PPU 使用与 `SplitPpuConsole` 相同端口的 C++ 实现。PPU 每个 dot 推进一次，包含背景和精灵取数、OAM 评估、寄存器副作用、vblank 和 NMI。每个像素和每个 48 kHz PCM 样本都通过原有桌面前端输出。模型支持当前 NROM 的 16/32 KiB PRG、8 KiB CHR ROM 和水平/垂直镜像。修改 Chisel PPU 时应运行下方的端口差分。
+这个入口默认使用两个工作线程和本机训练的 PGO。CPU、APU、OAM/DMC DMA 运行分区 RTL，PPU 使用与 `SplitPpuConsole` 相同端口的 C++ 实现。PPU 每个 dot 推进一次，包含背景和精灵取数、OAM 评估、寄存器副作用、vblank 和 NMI。每个像素和每个 48 kHz PCM 样本都通过原有桌面前端输出。修改 Chisel PPU 时应运行下方的端口差分。
+
+三个后端都支持 [NROM](bus.md#卡带接口) 的 16/32 KiB PRG-ROM、可选 2/4/8 KiB 易失 PRG-RAM、8 KiB CHR-ROM 或 CHR-RAM 和水平/垂直镜像。C ABI 的 `fami_load_nrom` 用空 CHR 指针选择 CHR-RAM，最后一个参数为 PRG-RAM 字节数。原 `fami_load` 保留仅加载 PRG-ROM 和 CHR-ROM 的行为。
 
 两种分区后端共享 CPU 优化。CPU 相位为零、NMI 已稳定、当前周期不访问 PPU，且本批还剩至少三个 dot 时，CPU、APU 和 DMA 在一次 RTL 上升沿完成一个 CPU 周期。遇到 PPU MMIO、NMI 等同步边界时，执行器回到逐 dot 推进。采样保留原有的非线性混音表和 CPU 周期。对于已验证的 Verilator 单上升沿模型，Release 构建直接调用生成的时序更新函数，仅在输入变化时重新计算组合逻辑。完整 RTL 的 PPU 还有一条总线空闲时的专用路径。生成代码签名发生变化会自动使用 Verilator 的 `eval()`。
 

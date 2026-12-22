@@ -25,6 +25,7 @@ class PpuHarness(registerReadFixture: Boolean = false) extends Module {
   })
   val ppu = Module(new PpuCore)
   ppu.io.enable := io.enable
+  ppu.io.power := 0.U.asTypeOf(ppu.io.power)
   ppu.io.cpu.address := io.cpu.address
   ppu.io.cpu.writeData := io.cpu.writeData
   ppu.io.cpu.read := io.cpu.read
@@ -66,6 +67,17 @@ class PpuHarness(registerReadFixture: Boolean = false) extends Module {
 }
 
 class PpuSpec extends AnyFlatSpec with ChiselSim with PeekPokeAPI {
+  private val warmupDots = 261 * 341 + 2
+
+  private def defaultPower(dut: PpuCore): Unit = {
+    dut.io.power.softReset.poke(false)
+    dut.io.power.flags.poke(0)
+    dut.io.power.loadOam.poke(false)
+    dut.io.power.loadPalette.poke(false)
+    dut.io.power.address.poke(0)
+    dut.io.power.data.poke(0)
+  }
+
   private final class Bench(dut: PpuHarness) {
     dut.io.enable.poke(true)
     dut.io.cpu.address.poke(0x2000)
@@ -76,6 +88,7 @@ class PpuSpec extends AnyFlatSpec with ChiselSim with PeekPokeAPI {
     dut.io.cpu.write.poke(false)
     dut.io.pixelAddress.poke(0)
     dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
+    dut.clock.step(warmupDots)
 
     def cpuWrite(register: Int, data: Int): Unit = {
       dut.io.cpu.address.poke(0x2000 | (register & 7))
@@ -99,6 +112,66 @@ class PpuSpec extends AnyFlatSpec with ChiselSim with PeekPokeAPI {
       require(values.length == 256)
       cpuWrite(3, 0)
       values.foreach(cpuWrite(4, _))
+    }
+  }
+
+  "PPU power-up" should "hold the four startup registers until pre-render and preserve RAM on reset" in {
+    simulate(new PpuCore(preload = true)) { dut =>
+      defaultPower(dut)
+      val cpu = dut.io.cpu
+      cpu.address.poke(0x2000); cpu.writeData.poke(0)
+      cpu.read.poke(false); cpu.readStart.poke(false)
+      cpu.write.poke(false); cpu.writeStart.poke(false)
+      dut.io.memory.readData.poke(0)
+      dut.io.enable.poke(false)
+      dut.reset.poke(true)
+      dut.io.power.flags.poke(0xa3)
+      dut.io.power.loadOam.poke(true)
+      for (i <- 0 until 256) {
+        dut.io.power.loadPalette.poke(i < 32)
+        dut.io.power.address.poke(i)
+        dut.io.power.data.poke(255 - i)
+        dut.clock.step()
+      }
+      dut.io.power.loadOam.poke(false)
+      dut.clock.step(2)
+      dut.reset.poke(false); dut.io.enable.poke(true)
+      dut.io.debug.scanline.expect(0); dut.io.debug.dot.expect(0)
+      dut.io.debug.status.expect(0xa0); dut.io.pixel.color.expect(63)
+
+      def write(register: Int, value: Int): Unit = {
+        cpu.address.poke(0x2000 | register); cpu.writeData.poke(value)
+        cpu.writeStart.poke(true); dut.clock.step(); cpu.writeStart.poke(false)
+        cpu.write.poke(true); dut.clock.step(); cpu.write.poke(false)
+      }
+      def address(v: Int): Unit = {
+        write(6, v >> 8); write(6, v & 255); dut.clock.step(3)
+        dut.io.debug.vramAddress.expect(v)
+      }
+      write(0, 0x80); write(1, 0x18); write(5, 0xaa); write(6, 0x20); write(6, 0x33)
+      cpu.readData.expect(0x33) // Even ignored writes refresh the bus.
+      dut.io.debug.control.expect(0); dut.io.debug.mask.expect(0)
+      write(3, 2); cpu.address.poke(0x2004); dut.clock.step()
+      cpu.readData.expect(0xe1) // Seed $fd with OAM attribute bits 2-4 absent.
+      write(4, 0x41); write(3, 2)
+      write(7, 0x55); dut.io.debug.vramAddress.expect(1)
+      dut.clock.stepUntil(dut.io.debug.scanline, 261, 90000)
+      dut.io.debug.dot.expect(0)
+      write(0, 0x84) // start at dot 0, finish on the last locked dot
+      dut.io.debug.control.expect(0)
+      write(0, 0x80); dut.io.debug.control.expect(0x80)
+      address(0x3f00); write(7, 0x2a); address(0x3f00)
+
+      dut.io.enable.poke(false); dut.io.power.softReset.poke(true)
+      dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
+      dut.io.enable.poke(true)
+      dut.io.debug.vramAddress.expect(0x3f00); dut.io.pixel.color.expect(0x2a)
+      dut.io.debug.scanline.expect(0); dut.io.debug.dot.expect(0)
+      cpu.address.poke(0x2004); dut.clock.step(); cpu.readData.expect(0x41)
+      write(0, 0x90); dut.io.debug.control.expect(0)
+      defaultPower(dut)
+      dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
+      dut.io.debug.vramAddress.expect(0); dut.io.pixel.color.expect(0)
     }
   }
 
@@ -129,6 +202,7 @@ class PpuSpec extends AnyFlatSpec with ChiselSim with PeekPokeAPI {
   "PPU open-bus decay" should "refresh only driven groups and count enabled dots exactly" in {
     simulate(new PpuCore) { dut =>
       val decayDots = 1786840
+      defaultPower(dut)
       dut.io.memory.readData.poke(0xff)
       def resetPpu(): Unit = {
         dut.io.enable.poke(true)
@@ -136,6 +210,7 @@ class PpuSpec extends AnyFlatSpec with ChiselSim with PeekPokeAPI {
         dut.io.cpu.read.poke(false); dut.io.cpu.readStart.poke(false)
         dut.io.cpu.write.poke(false); dut.io.cpu.writeStart.poke(false)
         dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
+        dut.clock.step(warmupDots)
       }
       def write(register: Int, value: Int): Unit = {
         dut.io.cpu.address.poke(0x2000 | register); dut.io.cpu.writeData.poke(value)
@@ -221,12 +296,28 @@ class PpuSpec extends AnyFlatSpec with ChiselSim with PeekPokeAPI {
       bench.cpuWrite(5, 0); bench.cpuWrite(5, 0)
       bench.cpuWrite(1, 0x0a) // background plus leftmost eight pixels
       dut.io.enable.poke(true)
-      dut.clock.stepUntil(dut.io.capturedFrames, 1, 100000)
+      dut.clock.stepUntil(dut.io.capturedFrames, 2, 100000)
       dut.io.rasterError.expect(false)
       for (y <- 0 until 240; x <- Seq(0, 1, 8)) {
         dut.io.pixelAddress.poke(y * 256 + x)
         dut.io.pixelData.expect(if (x == 1) 0x0f else 0x21)
       }
+    }
+  }
+
+  "PPU sprite evaluation" should "retain the odd-dot OAM byte across master clock gaps" in {
+    simulate(new PpuHarness) { dut =>
+      val bench = new Bench(dut)
+      bench.cpuWrite(3, 0); bench.cpuWrite(4, 0x5a); bench.cpuWrite(3, 0)
+      bench.cpuWrite(1, 0x10)
+      dut.clock.stepUntil(dut.io.debug.scanline, 0, 341)
+      dut.clock.step(65)
+      dut.io.cpu.address.poke(0x2004)
+      dut.io.debug.dot.expect(65)
+      dut.clock.step() // Issue primary OAM read.
+      dut.io.enable.poke(false); dut.clock.step(3)
+      dut.io.enable.poke(true); dut.clock.step() // Dot 66 latches the result.
+      dut.io.cpu.readData.expect(0x5a)
     }
   }
 
@@ -258,7 +349,7 @@ class PpuSpec extends AnyFlatSpec with ChiselSim with PeekPokeAPI {
       bench.cpuWrite(5, 0); bench.cpuWrite(5, 0)
       bench.cpuWrite(1, 0x1e) // background/sprites and both left-edge enables
       dut.io.enable.poke(true)
-      dut.clock.stepUntil(dut.io.capturedFrames, 2, 200000)
+      dut.clock.stepUntil(dut.io.capturedFrames, 3, 200000)
       dut.io.rasterError.expect(false)
 
       dut.io.pixelAddress.poke(256)
@@ -275,11 +366,15 @@ class PpuSpec extends AnyFlatSpec with ChiselSim with PeekPokeAPI {
 
   "PPU palette selectors" should "preserve every physical entry, CPU aliases and reset values" in {
     simulate(new PpuCore(inspector = true)) { dut =>
+      defaultPower(dut)
       dut.io.enable.poke(true)
       dut.io.cpu.address.poke(0x2000); dut.io.cpu.writeData.poke(0)
       dut.io.cpu.read.poke(false); dut.io.cpu.readStart.poke(false); dut.io.cpu.writeStart.poke(false); dut.io.cpu.write.poke(false)
       dut.io.memory.readData.poke(0); dut.io.inspectAddress.get.poke(0)
-      dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
+      dut.reset.poke(true); dut.io.power.loadPalette.poke(true)
+      for (i <- 0 until 32) { dut.io.power.address.poke(i); dut.clock.step() }
+      dut.io.power.loadPalette.poke(false); dut.reset.poke(false)
+      dut.clock.step(warmupDots)
       def write(register: Int, value: Int): Unit = {
         dut.io.cpu.address.poke(0x2000 + register); dut.io.cpu.writeData.poke(value)
         dut.io.cpu.write.poke(true); dut.clock.step(); dut.io.cpu.write.poke(false)
@@ -300,9 +395,10 @@ class PpuSpec extends AnyFlatSpec with ChiselSim with PeekPokeAPI {
         assert((dut.io.cpu.readData.peek().litValue.toInt & 63) == expected(physical(index)))
         dut.clock.step(); dut.io.cpu.read.poke(false)
       }
+      dut.io.power.softReset.poke(true)
       dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
       for (index <- 0 until 32) {
-        dut.io.inspectAddress.get.poke(index); dut.io.inspectData.get.expect(0)
+        dut.io.inspectAddress.get.poke(index); dut.io.inspectData.get.expect(expected(index))
       }
     }
   }

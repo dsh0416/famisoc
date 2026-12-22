@@ -9,8 +9,9 @@ Chisel 内完成非线性混音、抗混叠重采样和 48 kHz / 16-bit 单声�
 `FamiSoC` 已集成逐周期 2A03 CPU、ALU、OAM/DMC DMA 仲裁、CPU 地址总线、
 2 KiB 同步 RAM/镜像和完整 APU 音频链路；`FamiConsole` 再集成 PPU 寄存器、背景/精灵逐 dot 渲染与原生像素输出。
 CPU 实现见 [CPU 文档](docs/cpu.md)，总线接口见 [总线文档](docs/bus.md)。
-总线在每个 CPU 周期中段锁存请求，为 Block RAM 同步读取留出时间，周期末完成访问。
-CPU 包含非官方指令，原生模拟器支持两个标准手柄的串行接口；板级手柄接线和更多 mapper 仍待实现。
+原生模拟器支持 NTSC [Mapper 0](docs/bus.md#卡带接口)，可使用 16/32 KiB PRG-ROM、8 KiB CHR-ROM 或 CHR-RAM、可选 2/4/8 KiB 易失性 PRG-RAM，以及水平或垂直镜像。
+主时钟 RTL 与原生模拟器共享 CPU/PPU 相位逻辑。默认每个 CPU 周期在第一个 PPU dot
+采样总线请求，在第三个 dot 完成访问。CPU 包含非官方指令，原生模拟器支持两个标准手柄。
 准确性验证范围见 [AccuracyCoin 测试](docs/accuracycoin.md)，不代表所有游戏或实板均已验证。
 
 ## 工具链
@@ -62,9 +63,10 @@ Maven 版本范围也可能包含预发布版本：当前库锁解析到 ScalaTe
 | `mise run test` | Chisel 展开、混音表和滤波器检查，不需要原生仿真器 |
 | `mise run generate` | 生成集成总线/RAM/APU 的 SoC、独立 APU 和 PCM 的 SystemVerilog |
 | `mise run check` | 检查依赖锁、编译硬件与仿真代码、快速测试和 RTL 生成 |
+| `mise run native:timing` | 比较主时钟 RTL 与三个原生后端的 VBlank、DMC、NMI，并检查两种机型的上电与复位 |
 | `mise run sim:timing` | Scala / ChiselSim 验证时钟使能及复位 |
 | `mise run sim:apu` | Scala / ChiselSim 验证声道/帧时序、PCM，生成 WAV 和 DAC trace |
-| `mise run sim:bus` | 验证 CPU 译码、RAM 镜像、open bus 与 SoC/APU 集成 |
+| `mise run sim:bus` | 验证 CPU 译码、RAM 镜像、open bus、两种手柄时钟和 SoC/APU 集成 |
 | `mise run sim:cpu` | 逐指令验证全部 151 个官方 opcode（9664 组离线向量及边界用例）、ALU、栈和 OAM DMA |
 | `mise run sim` | 运行全部 RTL 验证 |
 | `mise run audio` | 单独渲染 1 秒 APU WAV 示例 |
@@ -99,6 +101,9 @@ PCM 使用同步分 bank 系数 ROM 和循环历史 RAM，非线性混音器也�
 
 原生构建先运行 `mise run native:prepare`；Windows 需要 Visual Studio C++ 工作负载和 Windows SDK。
 按 **F1** 可打开独立 CPU/PPU 寄存器与 VRAM 窗口，查看图案表、名称表和调色板。
+按 **R** 重新冷启动，按 **F2** 软复位。默认机型为 NTSC Famicom，软复位时 PPU 继续扫描。
+使用 `mise run simulator -- --rom path/to/game.nes --console nes` 可切换到 NES-001 的复位接线和
+手柄连读行为。CPU/PPU 相位、DMC 计时器及非官方指令掩码见[上电配置](docs/architecture.md#上电配置)。
 使用 `mise run native:run -- --rom path/to/game.nes` 实时运行 NROM。默认后端保留 CPU/APU/DMA 的 RTL，以逐 dot 的 C++ PPU 生成画面。`simulator` 和 `native:realtime:run` 是同一启动任务的别名。见[实时后端与验证](docs/simulator-video.md#nrom-实时后端)。
 使用 `mise run native:rtl:run` 启动整机 RTL。整机回归与基准入口为 `native:test`、`native:reference`、`native:compare`、`native:bench`。详见[原生模拟器](docs/simulator-video.md)。
 可用 `mise run native:split:run -- --rom path/to/game.nes` 试运行双线程 CPU/PPU 分区模型，见[分区原型与差分基准](docs/simulator-video.md#cpuppu-分区实验)。

@@ -62,7 +62,7 @@ run = "sbt \"Sim/test\""
 
 [tasks."sim:bus"]
 description = "Verify CPU address decoding, RAM, open bus and SoC/APU integration"
-run = "sbt \"Sim/testOnly famisoc.sim.CpuRamSpec famisoc.sim.CpuBusSpec famisoc.sim.SoCBusSpec\""
+run = "sbt \"Sim/testOnly famisoc.sim.CpuRamSpec famisoc.sim.CpuBusSpec famisoc.sim.ControllerPortsSpec famisoc.sim.CartridgeSpec famisoc.sim.SoCBusSpec\""
 
 [tasks."sim:cpu"]
 description = "Verify the 2A03 ALU, documented CPU execution, stack, and OAM DMA"
@@ -89,7 +89,7 @@ run = "python scripts/native.py prepare"
 [tasks."native:rtl"]
 description = "Generate/cache native simulation RTL"
 run = "python scripts/native.py rtl"
-wait_for = ["rtl:check"]
+wait_for = ["rtl:check", "rtl:generate"]
 
 [tasks."native:smoke"]
 description = "Verify the Verilator/C++/Zig toolchain"
@@ -104,6 +104,7 @@ run = "python scripts/native.py model"
 [tasks."native:split:rtl"]
 description = "Generate/cache the experimental CPU and PPU simulation tops"
 run = "python scripts/native.py split-rtl"
+wait_for = ["rtl:generate", "native:rtl"]
 
 [tasks."native:split:model"]
 description = "Build the experimental split CPU/PPU model in an isolated directory"
@@ -187,6 +188,11 @@ run = 'sbt "Sim/runMain famisoc.sim.NativeReference"'
 description = "Build and compare pixels, PCM and CPU/APU/NMI state"
 depends = ["native:build", "native:reference"]
 run = "python scripts/native.py compare"
+
+[tasks."native:timing"]
+description = "Compare master-clock and native VBlank reads, startup and reset behavior"
+depends = ["rtl:generate", "native:app", "native:split:model", "native:realtime:model"]
+run = "python scripts/console_timing.py"
 
 [tasks."native:compare:existing"]
 description = "Compare existing executable/reference artifacts"

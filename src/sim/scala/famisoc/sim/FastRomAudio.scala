@@ -6,6 +6,7 @@ import chisel3.util.experimental.loadMemoryFromFileInline
 import chisel3.simulator.{ChiselSim, PeekPokeAPI}
 import famisoc.apu.{ApuBus, ApuCore, NonlinearMixer}
 import famisoc.bus.{CpuPort, DevicePort}
+import famisoc.cart.{NromChr, NromPrg}
 import famisoc.cpu.{Cpu6502, CpuDma}
 import famisoc.ppu.PpuCore
 import java.awt.image.BufferedImage
@@ -53,6 +54,7 @@ class FastAudioPpuStub extends Module {
   * FPGA-oriented synchronous CPU RAM and prepare/accept gap with an asynchronous
   * RAM read and one accepted request per simulator clock. */
 class FastCpuBus(inspector: Boolean = false, dmaDecoder: Boolean = false) extends Module {
+  val power = if (inspector) Some(IO(Input(new famisoc.PowerOn))) else None
   val io = IO(new Bundle {
     val rawCpuAddress = if (dmaDecoder) Some(Input(UInt(16.W))) else None
     val dmaReadData = Output(UInt(8.W))
@@ -109,7 +111,12 @@ class FastCpuBus(inspector: Boolean = false, dmaDecoder: Boolean = false) extend
 
   val ram = Mem(2048, UInt(8.W))
   if (inspector) io.inspectData.get := ram(io.inspectAddress.get)
-  when(write && ramSelected) { ram(io.cpu.address(10, 0)) := io.cpu.writeData }
+  val preload = power.map(p => reset.asBool && !p.softReset && p.loadRam).getOrElse(false.B)
+  when(preload || (write && ramSelected)) {
+    val addr = io.cpu.address(10, 0)
+    ram(power.map(p => Mux(preload, p.address, addr)).getOrElse(addr)) :=
+      power.map(p => Mux(preload, p.data, io.cpu.writeData)).getOrElse(io.cpu.writeData)
+  }
   val data = WireDefault(0.U(8.W)); val mask = WireDefault(0.U(8.W))
   when(read) {
     when(ramSelected) { data := ram(io.cpu.address(10, 0)); mask := "hff".U }
@@ -231,7 +238,8 @@ class PcmSampleFileWriter(directory: String) extends ExtModule(Map("DIRECTORY" -
 }
 
 class FastRomAudioHarness(prgSize: Int, prgHexFile: String, chrHexFile: String, verticalMirroring: Boolean,
-                          frameDumpDirectory: Option[String] = None) extends Module {
+                          frameDumpDirectory: Option[String] = None,
+                          prgRamSize: Int = 0, chrRam: Boolean = false) extends Module {
   require(prgSize == 16384 || prgSize == 32768)
   val sampleAddress = IO(Input(UInt(12.W)))
   val sampleData = IO(Output(UInt(8192.W)))
@@ -245,15 +253,13 @@ class FastRomAudioHarness(prgSize: Int, prgHexFile: String, chrHexFile: String, 
   val frameData = IO(Output(UInt((256 * 9).W)))
 
   // One simulation clock is one PPU dot; CPU/APU advance every third dot.
-  val cpuPhase = RegInit(0.U(2.W))
-  cpuPhase := Mux(cpuPhase === 2.U, 0.U, cpuPhase + 1.U)
-  val cpuEnable = cpuPhase === 2.U && !reset.asBool
+  val (_, prepare, cpuEnable) = famisoc.CpuPhase(true.B, reset.asBool, 0.U(2.W), false.B)
   val cpu = Module(new Cpu6502); val dma = Module(new CpuDma); val bus = Module(new FastCpuBus(dmaDecoder = true))
   val apu = Module(new ApuCore); val mixer = Module(new NonlinearMixer); val ppu = Module(new PpuCore)
-  val cycleOdd = RegInit(false.B)
-  when(cpuEnable) { cycleOdd := !cycleOdd }
+  val cycleOdd = apu.io.debug.cpuPhase
+  ppu.io.power := 0.U.asTypeOf(ppu.io.power)
   bus.io.cpuEnable := cpuEnable
-  bus.io.cpuPrepare := cpuPhase === 0.U && !reset.asBool
+  bus.io.cpuPrepare := prepare
   dma.io.cpu <> cpu.io.bus; bus.io.cpu <> dma.io.bus
   cpu.io.dmaHalt := dma.io.active
   bus.io.rawCpuAddress.get := cpu.io.bus.address
@@ -261,27 +267,19 @@ class FastRomAudioHarness(prgSize: Int, prgHexFile: String, chrHexFile: String, 
   dma.io.dmc <> apu.io.dma
   dma.io.cpuEnable := cpuEnable; dma.io.putCycle := cycleOdd
   dma.io.oamStart := bus.io.oamDmaWrite; dma.io.oamPage := bus.io.oamDmaPage
-  cpu.io.irq := apu.io.irq; cpu.io.nmi := ppu.io.nmi
+  val prg = new NromPrg(bus.io.cartridge, (prgSize == 32768).B, (prgRamSize - 1).max(0).U, prgSize)
+  cpu.io.irq := apu.io.irq || prg.irq; cpu.io.nmi := ppu.io.nmi
   bus.io.apu <> apu.io.bus; apu.io.cpuEnable := cpuEnable
   ppu.io.cpu <> bus.io.ppu; ppu.io.enable := !reset.asBool
 
   val controllers = Module(new famisoc.bus.ControllerPorts)
+  controllers.io.nesMode := false.B
   controllers.io.bus <> bus.io.controllers
   controllers.io.cpuEnable := cpuEnable; controllers.io.putCycle := cycleOdd
   controllers.io.buttons := VecInit(0.U(8.W), 0.U(8.W))
-  val rom = Mem(prgSize, UInt(8.W)); loadMemoryFromFileInline(rom, prgHexFile.replace('\\', '/'))
-  bus.io.cartridge.readData := rom(bus.io.cartridge.address(log2Ceil(prgSize) - 1, 0))
-  bus.io.cartridge.readMask := Mux(bus.io.cartridge.address >= "h8000".U, "hff".U, 0.U)
-
-  val chr = Mem(8192, UInt(8.W)); loadMemoryFromFileInline(chr, chrHexFile.replace('\\', '/'))
-  val ciram = Mem(2048, UInt(8.W))
-  val ppuAddress = ppu.io.memory.address
-  val ciramA10 = if (verticalMirroring) ppuAddress(10) else ppuAddress(11)
-  val ciramAddress = Cat(ciramA10, ppuAddress(9, 0))
-  ppu.io.memory.readData := Mux(ppuAddress < "h2000".U, chr(ppuAddress(12, 0)), ciram(ciramAddress))
-  when(ppu.io.memory.write && ppuAddress >= "h2000".U) {
-    ciram(ciramAddress) := ppu.io.memory.writeData
-  }
+  val chr = new NromChr(ppu.io.memory, chrRam.B, verticalMirroring.B)
+  loadMemoryFromFileInline(prg.rom, prgHexFile.replace('\\', '/'))
+  loadMemoryFromFileInline(chr.chr, chrHexFile.replace('\\', '/'))
 
   val completedFrames = RegInit(0.U(32.W))
   when(ppu.io.pixel.frameEnd) { completedFrames := completedFrames + 1.U }
@@ -416,7 +414,8 @@ object FastRomAudio extends ChiselSim {
     println(f"NROM: PRG=${rom.prg.length}, CHR=${rom.chr.length}, CRC32=${rom.crc32}%08X")
     val modelThreads = sys.env.getOrElse("FAMISOC_VERILATOR_THREADS", "1")
     println(s"Fast simulator: production CPU/APU/PPU/mixer RTL; one clock per PPU dot; Verilator model threads=$modelThreads; host 48 kHz/RGB conversion.")
-    simulate(new FastRomAudioHarness(rom.prg.length, prgHex.toString, chrHex.toString, rom.vertical), settings = AudioSimulation.fastSettings[FastRomAudioHarness]) { dut =>
+    simulate(new FastRomAudioHarness(rom.prg.length, prgHex.toString, chrHex.toString, rom.vertical,
+      prgRamSize = rom.prgRamSize, chrRam = rom.chrRam), settings = AudioSimulation.fastSettings[FastRomAudioHarness]) { dut =>
       val result = FastRomAudioRendering.render(dut, count, Paths.get(output.toString + ".apu.csv"))
       PcmWave.write(output, result.samples)
       val framePath = output.resolveSibling("frame.png")

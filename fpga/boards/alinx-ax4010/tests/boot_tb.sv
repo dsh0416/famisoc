@@ -19,6 +19,13 @@ module boot_tb;
     .ppu_write_data(ppu_write_data),.ppu_read_data(ppu_data)
   );
   FamiConsole console (
+    .io_cartridgeIrq(1'b0),
+    .io_power_nesMode(1'b0), .io_power_softReset(1'b0),
+    .io_power_putFirst(1'b0), .io_power_dmcReload(1'b0),
+    .io_power_aneMask(8'hee), .io_power_lxaMask(8'hee),
+    .io_power_ppuFlags(8'd0), .io_power_dotOffset(2'd0), .io_power_lateStrobe(1'b0),
+    .io_power_loadRam(1'b0), .io_power_loadOam(1'b0), .io_power_loadPalette(1'b0),
+    .io_power_address(11'd0), .io_power_data(8'd0),
     .clock(clock),.reset(reset),
     .io_cartridge_address(cpu_address),.io_cartridge_readData(cpu_data),
     .io_cartridge_readMask(cpu_mask),

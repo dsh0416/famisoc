@@ -4,6 +4,7 @@ import chisel3._
 import chisel3.util._
 import famisoc.apu.{ApuCore, NonlinearMixer}
 import famisoc.bus.ControllerPorts
+import famisoc.cart.{NromChr, NromPrg}
 import famisoc.cpu.{Cpu6502, CpuDma}
 import famisoc.ppu.PpuCore
 
@@ -14,6 +15,7 @@ class SplitCpuConsole extends Module {
   val loadAddress = IO(Input(UInt(15.W)))
   val loadData = IO(Input(UInt(8.W)))
   val prg32 = IO(Input(Bool()))
+  val prgRamMask = IO(Input(UInt(13.W)))
   val buttons1 = IO(Input(UInt(8.W)))
   val buttons2 = IO(Input(UInt(8.W)))
   val inspectCpuAddress = IO(Input(UInt(11.W)))
@@ -39,24 +41,25 @@ class SplitCpuConsole extends Module {
   val sampleValid = IO(Output(Bool()))
   val sampleRecord = IO(Output(UInt(32.W)))
 
-  val cpuPhase = RegInit(0.U(2.W))
-  val cpuEnable = (cpuPhase === 2.U || folded) && !reset.asBool
-  cpuPhase := Mux(cpuEnable, 0.U, cpuPhase + 1.U)
-  val cycleOdd = RegInit(false.B)
-  when(cpuEnable) { cycleOdd := !cycleOdd }
-
-  val cpu = Module(new Cpu6502)
+  val power = IO(Input(new famisoc.PowerOn))
+  val (first, prepare, cpuEnable) = famisoc.CpuPhase(true.B, reset.asBool, power.dotOffset, power.lateStrobe, folded)
+  val cpu = Module(new Cpu6502(configurable = true))
   val dma = Module(new CpuDma)
   val bus = Module(new FastCpuBus(inspector = true, dmaDecoder = true))
-  val apu = Module(new ApuCore)
+  val apu = Module(new ApuCore(configurable = true))
   // CPU, APU and DMA change bus state at the accepted cycle. A PPU
   // transaction also needs its early strobe, and an NMI transition must
   // reach the CPU edge latch before interrupt polling at M2.
   val touchesPpu = dma.io.bus.valid && dma.io.bus.address(15, 13) === 1.U
   val previousNmi = RegNext(ppuNmi, false.B)
-  folded := requestFold && cpuPhase === 0.U && !reset.asBool && !touchesPpu && ppuNmi === previousNmi
+  folded := requestFold && first && !touchesPpu && ppuNmi === previousNmi
+  cpu.power.get := power
+  cpu.sampleNmi.get := true.B
+  apu.power.get := power
+  bus.power.get := power
+  val cycleOdd = apu.io.debug.cpuPhase
   bus.io.cpuEnable := cpuEnable
-  bus.io.cpuPrepare := cpuPhase === 0.U && !reset.asBool
+  bus.io.cpuPrepare := prepare
   bus.io.inspectAddress.get := inspectCpuAddress
   inspectCpuData := bus.io.inspectData.get
   dma.io.cpu <> cpu.io.bus
@@ -69,7 +72,8 @@ class SplitCpuConsole extends Module {
   dma.io.putCycle := cycleOdd
   dma.io.oamStart := bus.io.oamDmaWrite
   dma.io.oamPage := bus.io.oamDmaPage
-  cpu.io.irq := apu.io.irq
+  val prg = new NromPrg(bus.io.cartridge, prg32, prgRamMask)
+  cpu.io.irq := apu.io.irq || prg.irq
   cpu.io.nmi := ppuNmi
   bus.io.apu <> apu.io.bus
   apu.io.cpuEnable := cpuEnable
@@ -84,15 +88,12 @@ class SplitCpuConsole extends Module {
   bus.io.ppu.readMask := ppuReadMask
 
   val controllers = Module(new ControllerPorts)
+  controllers.io.nesMode := power.nesMode
   controllers.io.bus <> bus.io.controllers
   controllers.io.cpuEnable := cpuEnable
   controllers.io.putCycle := cycleOdd
   controllers.io.buttons := VecInit(buttons1, buttons2)
-  val rom = Mem(32768, UInt(8.W))
-  val prgAddress = bus.io.cartridge.address
-  bus.io.cartridge.readData := rom(Mux(prg32, prgAddress(14, 0), Cat(0.U(1.W), prgAddress(13, 0))))
-  bus.io.cartridge.readMask := Mux(prgAddress >= "h8000".U, "hff".U, 0.U)
-  when(load && reset.asBool) { rom(loadAddress) := loadData }
+  when(load && reset.asBool) { prg.load(loadAddress, loadData) }
 
   val cycles = RegInit(0.U(64.W))
   when(cpuEnable) { cycles := cycles + 1.U }
@@ -141,6 +142,7 @@ class SplitPpuConsole extends Module {
   val loadAddress = IO(Input(UInt(15.W)))
   val loadData = IO(Input(UInt(8.W)))
   val vertical = IO(Input(Bool()))
+  val chrRam = IO(Input(Bool()))
   val inspectAddress = IO(Input(UInt(14.W)))
   val inspectData = IO(Output(UInt(8.W)))
   val ppuAddress = IO(Input(UInt(16.W)))
@@ -164,7 +166,17 @@ class SplitPpuConsole extends Module {
   val frames = IO(Output(UInt(32.W)))
   val nmis = IO(Output(UInt(32.W)))
 
+  val softReset = IO(Input(Bool()))
+  val powerFlags = IO(Input(UInt(8.W)))
+  val loadOam = IO(Input(Bool()))
+  val loadPalette = IO(Input(Bool()))
   val ppu = Module(new PpuCore(inspector = true))
+  ppu.io.power.softReset := softReset
+  ppu.io.power.flags := powerFlags
+  ppu.io.power.loadOam := loadOam
+  ppu.io.power.loadPalette := loadPalette
+  ppu.io.power.address := loadAddress(7, 0)
+  ppu.io.power.data := loadData
   ppu.io.enable := !reset.asBool
   ppu.io.cpu.address := ppuAddress
   ppu.io.cpu.writeData := ppuWriteData
@@ -176,19 +188,11 @@ class SplitPpuConsole extends Module {
   ppuReadMask := ppu.io.cpu.readMask
   ppuNmi := ppu.io.nmi
 
-  val chr = Mem(8192, UInt(8.W))
-  val ciram = Mem(2048, UInt(8.W))
-  val address = ppu.io.memory.address
-  def nametableAddress(a: UInt): UInt = Cat(Mux(vertical, a(10), a(11)), a(9, 0))
-  ppu.io.memory.readData := Mux(address < "h2000".U, chr(address(12, 0)), ciram(nametableAddress(address)))
-  when(ppu.io.memory.write && address >= "h2000".U) {
-    ciram(nametableAddress(address)) := ppu.io.memory.writeData
-  }
-  when(load && reset.asBool) { chr(loadAddress(12, 0)) := loadData }
+  val chr = new NromChr(ppu.io.memory, chrRam && !reset.asBool, vertical)
+  when(load && reset.asBool) { chr.load(loadAddress, loadData) }
   ppu.io.inspectAddress.get := Mux(inspectAddress(1, 0) === 0.U,
     Cat(0.U(1.W), inspectAddress(3, 0)), inspectAddress(4, 0))
-  inspectData := Mux(inspectAddress < "h2000".U, chr(inspectAddress(12, 0)),
-    Mux(inspectAddress < "h3f00".U, ciram(nametableAddress(inspectAddress)), ppu.io.inspectData.get))
+  inspectData := Mux(inspectAddress < "h3f00".U, chr.read(inspectAddress), ppu.io.inspectData.get)
 
   dot := ppu.io.debug.dot
   scanline := ppu.io.debug.scanline

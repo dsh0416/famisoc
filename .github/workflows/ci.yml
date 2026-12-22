@@ -63,6 +63,9 @@ jobs:
       - name: Compare against the old fast harness
         if: runner.os == 'Linux'
         run: mise run native:compare
+      - name: Verify CPU and PPU timing across native models and master-clock RTL
+        if: runner.os == 'Linux'
+        run: mise run native:timing
       - name: SDL3 renderer and lifecycle smoke
         if: runner.os == 'Linux'
         run: xvfb-run -a mise run video:device

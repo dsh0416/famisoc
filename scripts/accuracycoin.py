@@ -50,8 +50,17 @@ def checked(code):
         raise RuntimeError(f"Native model returned {code}")
 
 
+class PowerOn(c.Structure):
+    _fields_ = [(name, c.c_uint8) for name in (
+        "nes", "put_first", "dmc_reload", "dot_offset", "late_strobe", "ane_mask", "lxa_mask", "ppu_flags"
+    )] + [("ram", c.c_uint8 * 2048), ("oam", c.c_uint8 * 256), ("palette", c.c_uint8 * 32)]
+
+    def __init__(self, **options):
+        super().__init__(**{"ane_mask": 0xee, "lxa_mask": 0xee, **options})
+
+
 class Console:
-    def __init__(self, image, library=None):
+    def __init__(self, image, library=None, power=None):
         if len(image) < 16 or image[:4] != b"NES\x1a" or image[4] not in (1, 2) or image[5] != 1:
             raise ValueError("Expected an NROM image with 16/32 KiB PRG and 8 KiB CHR")
         prg_size = image[4] * 16384
@@ -72,6 +81,8 @@ class Console:
         self.dll.fami_snapshot.argtypes = [c.c_void_p, c.POINTER(Snapshot)]
         if hasattr(self.dll, "fami_cpu_ram"):
             self.dll.fami_cpu_ram.argtypes = [c.c_void_p, c.c_void_p, c.c_uint32]
+        if power is not None:
+            self.dll.fami_set_power.argtypes = [c.c_void_p, c.POINTER(PowerOn)]
         self.model = self.dll.fami_create()
         if not self.model:
             raise RuntimeError("Cannot create native model")
@@ -80,7 +91,9 @@ class Console:
         self.snapshot = Snapshot()
         prg = (c.c_uint8 * prg_size).from_buffer_copy(image, 16)
         chr_data = (c.c_uint8 * 8192).from_buffer_copy(image, 16 + prg_size)
-        status = self.dll.fami_load(self.model, prg, prg_size, chr_data, image[6] & 1)
+        status = self.dll.fami_set_power(self.model, c.byref(power)) if power is not None else 0
+        if not status:
+            status = self.dll.fami_load(self.model, prg, prg_size, chr_data, image[6] & 1)
         if status:
             self.close()
             checked(status)
@@ -186,8 +199,8 @@ def save_png(path, pixels):
                      chunk(b"IDAT", zlib.compress(rgb)) + chunk(b"IEND", b""))
 
 
-def run_page(page, image, output, frame_limit, selected_test=None):
-    console = Console(image)  # Fresh power-on per page; no ROM patches or RAM writes.
+def run_page(page, image, output, frame_limit, selected_test=None, nes=False):
+    console = Console(image, power=PowerOn(nes=1) if nes else None)  # Fresh power-on per page; no ROM patches or RAM writes.
     started = time.monotonic()
     try:
         console.frames(60)
@@ -256,6 +269,7 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "generated/accuracycoin")
     parser.add_argument("--require-pass", action="store_true", help="Exit 1 unless every selected accuracy test passes")
     parser.add_argument("--test", help="Run one assembly routine via the menu, e.g. TEST_NMI_Timing")
+    parser.add_argument("--console", choices=["famicom", "nes"], default="famicom")
     parser.add_argument("--model", type=Path, help="Use a saved native library for reproducible comparisons")
     args = parser.parse_args()
     if args.max_frames < 30 or any(p < 1 or p > 22 for p in args.pages):
@@ -273,7 +287,7 @@ def main():
     MODEL = args.model.resolve() if args.model else None
     library = MODEL or BIN / ("famisoc_model.dll" if os.name == "nt" else "libfamisoc_model.so")
     report = {"upstream_revision": REVISION, "rom_sha256": ASSETS["AccuracyCoin.nes"],
-              "model_sha256": file_hash(library), "host": HOST,
+              "model_sha256": file_hash(library), "host": HOST, "console": args.console,
               "runner_sha256": file_hash(__file__),
               "git_head": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
               "git_status": subprocess.check_output(["git", "status", "--short"], cwd=ROOT, text=True),
@@ -285,7 +299,7 @@ def main():
     image = (CACHE / "AccuracyCoin.nes").read_bytes()
     for number in dict.fromkeys(args.pages):
         print(f"Page {number:02d}: {pages[number-1]['name']} ...", flush=True)
-        result = run_page(pages[number-1], image, args.output, args.max_frames, args.test)
+        result = run_page(pages[number-1], image, args.output, args.max_frames, args.test, args.console == "nes")
         report["pages"].append(result)
         report["counts"] = dict(Counter(t["status"] for p in report["pages"] for t in p["tests"]))
         save_report(report, args.output)
@@ -307,9 +321,9 @@ def save_report(report, output):
 
 
 def write_summary(report, output):
-    lines = ["# AccuracyCoin native RTL results", "",
+    lines = ["# AccuracyCoin native results", "",
              f"Upstream: `{REVISION}`. FamiSoC: `{report['git_head']}` (see JSON for working tree state).",
-             "", f"Counts: `{json.dumps(report['counts'])}`", "",
+             "", f"Console: `{report.get('console', 'famicom')}`", "", f"Counts: `{json.dumps(report['counts'])}`", "",
              f"Page scan complete: `{report['scan_complete']}`. Requested pages: `{report['requested_pages']}`.", "",
              "Each page starts from a fresh model. DRAW entries are informational and not executed. "
              "TIMEOUT/JAM/NOT_RUN/UNREADABLE are not passes. This is the native simulation harness, "

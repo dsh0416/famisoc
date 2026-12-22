@@ -7,15 +7,21 @@ SED/CLD 和栈操作读写，但不会改变 ADC/SBC。非官方指令包含复�
 高字节存储及其跨页/DMA 行为，NOP 保留各自的长度、寻址和 dummy read；十二个 KIL opcode 会停机直到复位。
 IRQ/NMI 在指令周期中采样，NMI 可在 BRK/IRQ 推栈期间改选中断向量。
 
-CPU 在每个周期持续给出一笔请求。`CpuBus` 在半周期准备边沿锁存请求，在 CPU enable 边沿
-返回读数据并产生设备副作用。OAM DMA 获得总线时只屏蔽 CPU 的 accept，CPU 寄存器与微状态
-保持不变，APU/PPU 时基继续推进。
+CPU 在每个周期持续给出一笔请求。`CpuBus` 默认在第一个 PPU dot 锁存请求，在第三个 dot
+返回读数据。[总线时序](bus.md)说明了可选的第二个 dot 准备模式。NMI 边沿检测也只在
+PPU dot 采样，主时钟和逐 dot 模拟器在相同相位下使用同一轮询时点。
 
-写 `$4014` 后，`OamDma` 等待下一个读周期接管总线，连续写入仍可更新页号。它先执行 halt 周期；根据开始时 CPU 周期
-奇偶性增加一个对齐周期，然后从 `$xx00–$xxFF` 逐字节读取并写到 `$2004`。因此 DMA 包含
-256 个读周期和 256 个写周期，CPU 总停顿为 513 或 514 个周期。
-`CpuDma` 统一仲裁 OAM 与 DMC 请求：DMC 取数优先，halt/dummy/alignment 可与 OAM 重叠，
-同时保留被重复读取地址的外设副作用及 DMC 显式/隐式中止行为。
+冷启动时 S 为零，P 为 `$24`，A、X、Y 为零。软复位保留 A、X、Y 和当前栈指针，
+置位 I 标志。两者均执行三次不写内存的栈访问，S 减 3，再从 `$FFFC/$FFFD` 读取复位向量。
+因此冷启动结束时 S 为 `$FD`。非官方指令 XAA（ANE）和 LXA 的掩码分别由
+`PowerOn.aneMask` 和 `PowerOn.lxaMask` 指定，默认均为 `$EE`。
+
+写 `$4014` 后，`OamDma` 等待下一个读周期接管总线，连续写入仍可更新页号。
+halt 落在 put 时，下一周期即可开始读取。落在 get 时需再等待一个对齐周期。
+随后 DMA 从 `$xx00–$xxFF` 逐字节读取并写到 `$2004`。没有其他竞争时，CPU 分别停顿
+513 或 514 个周期，APU 和 PPU 继续运行。
+`CpuDma` 让 DMC 取数优先，halt/dummy/alignment 可与 OAM 重叠，抢占 get 后需重新对齐。
+源页读取和被暂停 CPU 的重复读取都可能触发外设副作用。例如从 `$20` 页传输时会读到 PPU 寄存器镜像。
 
 `CpuDebug` 暴露 PC、A/X/Y/S/P、最近 opcode、指令取指 `sync` 和 `jammed`，只用于验证和板级
 可观测性，不参与执行。

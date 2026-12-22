@@ -94,7 +94,7 @@ object NativeReference extends ChiselSim with PeekPokeAPI {
 object NativeGraphicsRom {
   def bytes(banks: Int): Array[Byte] = {
     val image = AudioTestRom.bytes(banks)
-    val code = ArrayBuffer[Int](0x78,0xd8,0xa2,0xff,0x9a)
+    val code = ArrayBuffer.from(AudioTestRom.startup)
     def write(address: Int, value: Int): Unit = code ++= Seq(0xa9,value,0x8d,address & 255,address >> 8)
     write(0x2000,0); write(0x2001,0)
     code ++= Seq(0xad,2,0x20)

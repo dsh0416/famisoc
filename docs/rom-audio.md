@@ -45,9 +45,9 @@ WSLg 音频需可用的 PulseAudio 服务；无声卡的 CI 使用 `--no-play`�
 
 ## 当前边界
 
-- 支持严格校验的 iNES/NES 2.0 NTSC Mapper 0、16/32 KiB PRG + 8 KiB CHR。
-  不支持 trainer、存档、电池、四屏、其他 mapper/子 mapper、PAL 或 CHR RAM。
-- 默认桌面 simulator 的快速路径把 CHR ROM 和 2 KiB CIRAM 接入真实 `PpuCore`，输出背景与精灵合成帧。
+- 支持 iNES/NES 2.0 NTSC [Mapper 0](bus.md#卡带接口)、16/32 KiB PRG-ROM、可选 2/4/8 KiB 易失 PRG-RAM。
+  不支持 trainer、存档、电池、四屏、其他 mapper/子 mapper 或 PAL。
+- `FastRomAudio` 将 8 KiB CHR-ROM 或 CHR-RAM 和 2 KiB CIRAM 接入 `PpuCore`，输出背景与精灵合成帧。
 - 严格主时钟音频回归中的 `AudioPpuStub` **只在仿真中**提供 341×262 的帧计数、VBlank、PPUCTRL.7、
   PPUSTATUS 读清除和简化的 I/O latch。没有 VRAM/OAM、PPUDATA 读缓存、sprite-zero-hit、
   奇数帧跳点、寄存器竞态或真实画面，不能证明完整游戏兼容性。

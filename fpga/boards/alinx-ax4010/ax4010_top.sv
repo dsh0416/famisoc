@@ -93,6 +93,13 @@ module ax4010_top (
   // No controller is attached: drive its data bits low rather than reading
   // floating CPU open-bus bits as buttons. SDRAM remains the VGA framebuffer.
   FamiConsole console (
+    .io_cartridgeIrq(1'b0),
+    .io_power_nesMode(1'b0), .io_power_softReset(1'b0),
+    .io_power_putFirst(1'b0), .io_power_dmcReload(1'b0),
+    .io_power_aneMask(8'hee), .io_power_lxaMask(8'hee),
+    .io_power_ppuFlags(8'd0), .io_power_dotOffset(2'd0), .io_power_lateStrobe(1'b0),
+    .io_power_loadRam(1'b0), .io_power_loadOam(1'b0), .io_power_loadPalette(1'b0),
+    .io_power_address(11'd0), .io_power_data(8'd0),
     .clock                    (master_clock),
     .reset                    (core_reset),
     .io_controllers_address   (controller_address),

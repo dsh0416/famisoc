@@ -120,7 +120,8 @@ def probe(library, rom):
 
 def stress_rom(jam=False, toggle_nmi=False):
     # Keep looping DMC DMA active during OAM DMA and the PPU-register loop.
-    code = bytes.fromhex("78 a9 80 8d 00 20 a9 18 8d 01 20 "
+    code = bytes.fromhex("78 2c 02 20 2c 02 20 10 fb 2c 02 20 10 fb "  # Wait for two fresh VBlanks.
+                         "a9 80 8d 00 20 a9 18 8d 01 20 "
                          "a9 4f 8d 10 40 a9 00 8d 12 40 a9 01 8d 13 40 a9 10 8d 15 40 "
                          "a9 02 8d 14 40")
     loop = 0xc000 + len(code)
@@ -257,11 +258,9 @@ def main():
             sprite = work / "sprites-8x16-v.nes"
             fixture = runpy.run_path(str(ROOT / "scripts/native-optimization-fixtures.py"))["fixture"]
             sprite.write_bytes(fixture(True, True))
-            background = ROOT / "generated/native-reference/nrom-1-h-graphics.nes"
-            if not background.is_file():
-                background = work / "sprites-8x8-h.nes"
-                background.write_bytes(fixture(False, False))
-            roms = [background, sprite]
+            small = work / "sprites-8x8-h.nes"
+            small.write_bytes(fixture(False, False))
+            roms = [small, sprite]
         stress, toggle, jam = work / "status-dma.nes", work / "nmi-toggle.nes", work / "jam.nes"
         stress.write_bytes(stress_rom())
         toggle.write_bytes(stress_rom(toggle_nmi=True))

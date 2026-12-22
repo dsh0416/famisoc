@@ -139,12 +139,11 @@ pages 4, 11 and 12. F16 is explicitly released from its nCEO function for SDRAM 
 
 Quartus Prime Lite 25.1 fits the Boot ROM and cropped VGA build with the banked
 FIR ROM, synchronous mixer and grouped PPU open-bus decay counters in
-8,328 / 10,320 logic elements (81%), 233,984 / 423,936 memory bits (55%),
-35 / 46 M9Ks, 20 multiplier elements and two PLLs (2026-09-27 build).
-This saves 958 logic elements and four M9Ks against the preceding build,
-leaving 1,992 logic elements and 11 M9Ks for expansion.
-All three timing corners pass; worst setup slack is 1.648 ns and worst hold
-slack is 0.152 ns. Setup/hold requirements are fully constrained, including
+8,322 / 10,320 logic elements (81%), 233,984 / 423,936 memory bits (55%),
+35 / 46 M9Ks, 20 multiplier elements and two PLLs (2026-12-23 build).
+This leaves 1,998 logic elements and 11 M9Ks for expansion.
+All three timing corners pass. Worst setup slack is 1.648 ns and worst hold
+slack is 0.141 ns. Setup/hold requirements are fully constrained, including
 the SDRAM interface. One PLL is fed through a non-dedicated clock path;
 Quartus reports reduced jitter compensation for that PLL.
 
@@ -176,7 +175,7 @@ the physical board.
 The separate boot test connects the generated CPU/PPU to the actual board
 memory bridge. It checks every PRG/CHR byte, ROM/nametable mirroring, write
 protection, and 491,520 pixels across eight complete menu frames, including
-a warm reset with retained RAM contents. Its task builds both firmware and RTL.
+a second boot with retained CIRAM. This board uses the cold-reset wiring. Its task builds both firmware and RTL.
 
 The 2026-09-27 USB capture check measured a 512x448 picture with black margins
 on the preceding build, before these resource optimizations. The optimized

@@ -1,6 +1,6 @@
 # FamiSoC on MiSTer
 
-This DE10-Nano core boots the repository's NROM-128 firmware from FPGA block RAM. The menu is drawn by the FamiSoC CPU and PPU. The MiSTer OSD exposes reset and controller mapping. The core provides a native 256×240 NTSC raster and signed mono PCM on both audio channels. All cartridge and nametable storage is on chip. The Boot ROM's SD menu entry is a firmware placeholder.
+This DE10-Nano core boots the repository's NROM-128 firmware from FPGA block RAM. The menu is drawn by the FamiSoC CPU and PPU. The MiSTer OSD exposes console selection, reset and controller mapping. The core provides a native 256×240 NTSC raster and signed mono PCM on both audio channels. All cartridge and nametable storage is on chip. The Boot ROM's SD menu entry is a firmware placeholder.
 
 ## Build
 
@@ -16,9 +16,10 @@ Copy `output_files/FamiSoC.rbf` into `/media/fat/_Console/` on the MiSTer SD car
 
 ## Board connections
 
-- The core PLL derives the NTSC master clock (target 21.477273 MHz) from the 50 MHz input. The CPU and APU advance every twelfth master clock, and the PPU every fourth. Console reset asserts on PLL unlock, framework reset, the user button or the OSD reset command. Release is synchronized to the master clock.
+- The core PLL derives the NTSC master clock (target 21.477273 MHz) from the 50 MHz input. The CPU and APU advance every twelfth master clock, and the PPU every fourth. PLL unlock and framework reset trigger a cold reset with synchronized release. The user button and OSD Reset issue a soft reset.
+- The OSD **Console** setting selects Famicom (default) or NES-001. On soft reset, Famicom keeps the PPU running and NES-001 restarts the PPU warm-up interval. Consecutive reads of one controller port clock the Famicom pad on every read and the NES-001 pad once when the read signal is released.
 - PRG and CHR reads use the falling clock edge so data is available by the following rising edge. The shared boot cartridge provides 2 KiB of horizontally mirrored nametable RAM. The timing constraints in `sys/sys_top.sdc` derive PLL clocks and cover the related rising/falling edges.
-- A pixel enable accompanies RGB888, HS, VS and DE throughout the native raster. The PPU controls the odd-frame short line. A black raster keeps its own sync while the console is held in reset. MiSTer handles HDMI scaling.
+- A pixel enable accompanies RGB888, HS, VS and DE throughout the native raster. The PPU controls the odd-frame short line. A black raster keeps its own sync while the PPU is held in reset. MiSTer handles HDMI scaling.
 - Both digital gamepads enter the existing `ControllerPorts` serial protocol on the CPU's get/put phase. Valid 48 kHz PCM samples are held between updates with `AUDIO_S` asserted. The Boot ROM menu is normally silent.
 
 ## Regression

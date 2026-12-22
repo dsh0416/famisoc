@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 
 module mister_boot_tb;
-  reg master_clock = 0, reset = 1;
+  reg master_clock = 0, reset = 1, soft_reset = 0, nes_mode = 0;
   reg [31:0] joystick_0 = 0, joystick_1 = 0;
   wire [23:0] rgb;
   wire hs, vs, de, ce_pixel;
@@ -22,7 +22,7 @@ module mister_boot_tb;
   // Decode the pins seen by the framework. Each interval between VS pulses
   // includes exactly one visible picture and the following pre-render line.
   always @(posedge master_clock) begin
-    if (reset != previous_reset) begin
+    if (reset != previous_reset || (nes_mode && soft_reset)) begin
       tracking = 0;
       saw_vs_low = 0;
       saw_ce = 0;
@@ -71,7 +71,7 @@ module mister_boot_tb;
     end else clocks_after_ce++;
     // The Boot ROM leaves the triangle DAC at its power-on level. Its step
     // passes through the FIR/DC blocker, exercising the real PCM output.
-    if (reset) begin
+    if (reset || soft_reset) begin
       if (previous_reset && pcm != 0) $fatal(1, "Audio active in reset");
       pcm_changes = 0;
       clocks_after_pcm = 0;
@@ -118,6 +118,20 @@ module mister_boot_tb;
     joystick_0 = 0;
     if (!saw_short_frame) $fatal(1, "Rendering never produced the NTSC odd short frame");
     if (pcm_changes < 10) $fatal(1, "Expected PCM output during startup, got %0d changes", pcm_changes);
+    // The original Famicom RESET switch leaves the raster running.
+    soft_reset = 1;
+    repeat (8) @(posedge master_clock);
+    @(negedge master_clock);
+    if (dut.dot == 0 && dut.scanline == 0) $fatal(1, "Famicom reset restarted the PPU");
+    soft_reset = 0;
+    check_picture(22, boot);
+    // A front-loader resets both chips. Verify reset origin directly.
+    nes_mode = 1;
+    soft_reset = 1;
+    repeat (8) @(posedge master_clock);
+    @(negedge master_clock);
+    if (dut.dot != 0 || dut.scanline != 0) $fatal(1, "NES reset missed PPU");
+    soft_reset = 0;
     reset = 1;
     repeat (8) @(posedge master_clock);
     @(negedge master_clock); reset = 0;
@@ -126,5 +140,5 @@ module mister_boot_tb;
     $display("PASS: idle raster, NTSC timing, boot menu RGB, both joystick inputs, PCM and warm reset");
     $finish;
   end
-  initial begin #1500000000; $fatal(1, "MiSTer boot timeout at frame %0d", frames); end
+  initial begin #2000000000; $fatal(1, "MiSTer boot timeout at frame %0d", frames); end
 endmodule

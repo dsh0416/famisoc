@@ -3,6 +3,7 @@ package famisoc.sim
 import chisel3._
 import chisel3.util._
 import famisoc.apu.{ApuCore, NonlinearMixer}
+import famisoc.cart.Nrom
 import famisoc.cpu.{Cpu6502, CpuDma}
 import famisoc.ppu.PpuCore
 
@@ -14,6 +15,8 @@ class NativeConsole extends Module {
   val loadAddress = IO(Input(UInt(15.W)))
   val loadData = IO(Input(UInt(8.W)))
   val prg32 = IO(Input(Bool()))
+  val prgRamMask = IO(Input(UInt(13.W)))
+  val chrRam = IO(Input(Bool()))
   val vertical = IO(Input(Bool()))
   val buttons1 = IO(Input(UInt(8.W)))
   val buttons2 = IO(Input(UInt(8.W)))
@@ -40,17 +43,22 @@ class NativeConsole extends Module {
   val apuAddress = IO(Output(UInt(16.W)))
   val apuData = IO(Output(UInt(8.W)))
   // One simulation clock is one PPU dot; CPU/APU advance every third dot.
-  val cpuPhase = RegInit(0.U(2.W))
-  cpuPhase := Mux(cpuPhase === 2.U, 0.U, cpuPhase + 1.U)
-  val cpuEnable = cpuPhase === 2.U && !reset.asBool
-  val cpu = Module(new Cpu6502); val dma = Module(new CpuDma); val bus = Module(new FastCpuBus(inspector = true, dmaDecoder = true))
+  val power = IO(Input(new famisoc.PowerOn))
+  val (first, prepare, cpuEnable) = famisoc.CpuPhase(true.B, reset.asBool, power.dotOffset, power.lateStrobe)
+  val cpu = Module(new Cpu6502(configurable = true)); val dma = Module(new CpuDma); val bus = Module(new FastCpuBus(inspector = true, dmaDecoder = true))
   bus.io.inspectAddress.get := inspectCpuAddress
   inspectCpuData := bus.io.inspectData.get
-  val apu = Module(new ApuCore); val mixer = Module(new NonlinearMixer); val ppu = Module(new PpuCore(inspector = true))
-  val cycleOdd = RegInit(false.B)
-  when(cpuEnable) { cycleOdd := !cycleOdd }
+  val apu = Module(new ApuCore(configurable = true)); val mixer = Module(new NonlinearMixer)
+  val resetPpu = reset.asBool && power.resetPpu
+  val ppu = withReset(resetPpu) { Module(new PpuCore(inspector = true)) }
+  power.connectPpu(ppu.io.power)
+  cpu.power.get := power
+  cpu.sampleNmi.get := true.B
+  apu.power.get := power
+  bus.power.get := power
+  val cycleOdd = apu.io.debug.cpuPhase
   bus.io.cpuEnable := cpuEnable
-  bus.io.cpuPrepare := cpuPhase === 0.U && !reset.asBool
+  bus.io.cpuPrepare := prepare
   dma.io.cpu <> cpu.io.bus; bus.io.cpu <> dma.io.bus
   cpu.io.dmaHalt := dma.io.active
   bus.io.rawCpuAddress.get := cpu.io.bus.address
@@ -58,48 +66,39 @@ class NativeConsole extends Module {
   dma.io.dmc <> apu.io.dma
   dma.io.cpuEnable := cpuEnable; dma.io.putCycle := cycleOdd
   dma.io.oamStart := bus.io.oamDmaWrite; dma.io.oamPage := bus.io.oamDmaPage
-  cpu.io.irq := apu.io.irq; cpu.io.nmi := ppu.io.nmi
+  val cart = Module(new Nrom(inspector = true))
+  cpu.io.irq := apu.io.irq || cart.bus.cartridgeIrq; cpu.io.nmi := ppu.io.nmi
   bus.io.apu <> apu.io.bus; apu.io.cpuEnable := cpuEnable
-  ppu.io.cpu <> bus.io.ppu; ppu.io.enable := !reset.asBool
+  ppu.io.cpu <> bus.io.ppu; ppu.io.enable := !resetPpu
 
   val controllers = Module(new famisoc.bus.ControllerPorts)
+  controllers.io.nesMode := power.nesMode
   controllers.io.bus <> bus.io.controllers
   controllers.io.cpuEnable := cpuEnable; controllers.io.putCycle := cycleOdd
   controllers.io.buttons := VecInit(buttons1, buttons2)
-  val rom = Mem(32768, UInt(8.W))
-  bus.io.cartridge.readData := rom(Mux(prg32, bus.io.cartridge.address(14, 0), Cat(0.U(1.W), bus.io.cartridge.address(13, 0))))
-  bus.io.cartridge.readMask := Mux(bus.io.cartridge.address >= "h8000".U, "hff".U, 0.U)
-
-  val chr = Mem(8192, UInt(8.W))
-  val ciram = Mem(2048, UInt(8.W))
-  val ppuAddress = ppu.io.memory.address
-  val ciramA10 = Mux(vertical, ppuAddress(10), ppuAddress(11))
-  val ciramAddress = Cat(ciramA10, ppuAddress(9, 0))
-  val inspectCiram = Cat(Mux(vertical, inspectAddress(10), inspectAddress(11)), inspectAddress(9, 0))
+  cart.bus.cartridge <> bus.io.cartridge
+  cart.bus.ppuMemory <> ppu.io.memory
+  cart.bus.cpuEnable := cpuEnable
+  cart.bus.ppuEnable := ppu.io.enable
+  cart.prg32 := prg32; cart.prgRamMask := prgRamMask
+  cart.vertical := vertical; cart.chrRam := chrRam
+  cart.load := load; cart.loadChr := loadChr
+  cart.loadAddress := loadAddress; cart.loadData := loadData
+  cart.inspectAddress.get := inspectAddress
   // Read-only asynchronous inspection: no CPU/PPU bus transactions or clocks.
   ppu.io.inspectAddress.get := Mux(inspectAddress(1, 0) === 0.U, Cat(0.U(1.W), inspectAddress(3, 0)), inspectAddress(4, 0))
-  inspectData := Mux(inspectAddress < "h2000".U, chr(inspectAddress(12, 0)),
-    Mux(inspectAddress < "h3f00".U, ciram(inspectCiram), ppu.io.inspectData.get))
+  inspectData := Mux(inspectAddress < "h3f00".U, cart.inspectData.get, ppu.io.inspectData.get)
   ppuState := Cat(ppu.io.debug.status, ppu.io.debug.mask, ppu.io.debug.control,
     ppu.io.debug.vramAddress, ppu.io.debug.dot, ppu.io.debug.scanline)
-  ppu.io.memory.readData := Mux(ppuAddress < "h2000".U, chr(ppuAddress(12, 0)), ciram(ciramAddress))
-  when(ppu.io.memory.write && ppuAddress >= "h2000".U) {
-    ciram(ciramAddress) := ppu.io.memory.writeData
-  }
-
-  when(load && reset.asBool) {
-    when(loadChr) { chr(loadAddress(12, 0)) := loadData }
-      .otherwise { rom(loadAddress) := loadData }
-  }
   pixelValid := ppu.io.pixel.valid && !reset.asBool
   pixelX := ppu.io.pixel.x; pixelY := ppu.io.pixel.y
   pixel := Cat(ppu.io.pixel.emphasis, ppu.io.pixel.color)
   frameStart := ppu.io.pixel.frameStart; frameEnd := ppu.io.pixel.frameEnd
-  val completedFrames = RegInit(0.U(32.W))
+  val completedFrames = withReset(resetPpu) { RegInit(0.U(32.W)) }
   when(ppu.io.pixel.frameEnd) { completedFrames := completedFrames + 1.U }
   frames := completedFrames
-  val nmiCount = RegInit(0.U(32.W))
-  when(ppu.io.nmi && !RegNext(ppu.io.nmi, false.B)) { nmiCount := nmiCount + 1.U }
+  val nmiCount = withReset(resetPpu) { RegInit(0.U(32.W)) }
+  when(ppu.io.nmi && !withReset(resetPpu) { RegNext(ppu.io.nmi, false.B) }) { nmiCount := nmiCount + 1.U }
   nmis := nmiCount
   val cycles = RegInit(0.U(64.W)); when(cpuEnable) { cycles := cycles + 1.U }
   cpuCycles := cycles; pc := cpu.io.debug.pc; jammed := cpu.io.debug.jammed

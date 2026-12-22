@@ -18,12 +18,15 @@ VBlank Timing 页正常完成约需 1500 帧，旧的 600 帧预算不足。
 
 ```text
 mise run accuracycoin:test -- --pages 1 2 14 17 --max-frames 1800
+mise run accuracycoin:test -- --console nes --output generated/accuracycoin-nes --require-pass
 mise run accuracycoin:existing -- --pages 18 --max-frames 3600 --output generated/accuracycoin-vblank
 mise run accuracycoin:existing -- --test TEST_2004_Stress --output generated/accuracycoin-oam
 ```
 
 `accuracycoin:existing` 不构建，调用者需确保模型与待测源码一致；报告记录模型 DLL/SO 的 SHA-256、Git HEAD 和工作区状态。
 `--test` 通过菜单选择单个汇编测试入口，适合保存不会被后续测试覆盖的 RAM 诊断数据。
+`--console famicom` 为默认机型。`--console nes` 改用 NES-001 的手柄时钟和复位接线。
+第 14 页两种机型的测试都可以通过，需核对页尾的 `LIKE FAMICOM` 或 `LIKE NES`。
 `--model PATH` 可选择事先复制的 DLL/SO，对比不同版本，或在旧模型运行期间构建新版本。
 默认命令完成记录即成功退出，即使 ROM 返回 FAIL。需要作为准确性门禁时添加 `--require-pass`，
 只要所选页出现 FAIL、SKIP、TIMEOUT、JAM、NOT_RUN 或 UNREADABLE 就返回非零；工具本身出错也返回非零。
@@ -55,6 +58,26 @@ mise run native:rtl:run -- --rom build/accuracycoin/AccuracyCoin.nes
 
 方向键移动；Z = A（运行一项或整页），X = B（标记跳过），Enter = Start（在页标题运行全部），右 Shift = Select（调试信息）。
 完整错误码说明在下载的 `build/accuracycoin/README.md` 中。
+
+## 主时钟与模拟器差分
+
+`mise run native:timing` 使用同一批合成 ROM 测试 `FamiConsole` 和整机 RTL、分区 RTL、
+实时 C++ PPU 三个原生后端。主时钟侧需要 Verilator，Windows 通过 WSL 调用。
+启动后第一次 VBlank 位于 (241,1)。测试组合三种初始偏移、两个采样位置和三个相邻 CPU 周期，
+逐项核对 `LDA $2002` 的结果、寄存器、PC 和光栅位置。默认相位下，按从零开始的 CPU 周期编号，
+第 27393、27394、27395 周期分别读到 `$00`、`$00`、`$80`。
+
+另外四组测试组合 APU 首周期奇偶和 DMC 分频器初值，启动 DMC、等待预热、打开渲染和 NMI，
+再触发 OAM DMA。对照主时钟的混音电平及 `$FFFA` 读取周期，核对原生采样记录和中断服务入口。
+两种主机的上电预置、手柄连读和软复位在三个原生后端分别检查。该组测试与 AccuracyCoin 逐页回归独立。
+
+## 2026-12-23 时序与上电回归
+
+Windows x64 无 PGO 模型逐页运行全部 22 页。三个组合分别是 Famicom 整机 RTL、
+Famicom 实时后端和 NES-001 实时后端。每组均为 **144 PASS，5 项 DRAW 未执行**。
+两个 Famicom 后端共 22 页的截图、菜单文本、VRAM 与 CPU RAM 快照共 88 个文件逐字节一致。
+实时后端切换主机后，差异仅出现在第 13 和 14 页，两个页面的手柄连读说明都随机型变化。
+第 22 页均识别到 `COMPOSITE PPU DETECTED`。主时钟 RTL 的验证范围见上面的合成 ROM 差分。
 
 ## 2026-09-27 修复后复测
 

@@ -7,6 +7,7 @@ module emu (
   localparam CONF_STR = {
     "FamiSoC;;",
     "R[0],Reset;",
+    "O[1],Console,Famicom,NES-001;",
     "J1,A,B,Select,Start;",
     "jn,A,B,Select,Start;",
     "V,v", `BUILD_DATE
@@ -33,7 +34,7 @@ module emu (
     .sd_rd(1'b0), .sd_wr(1'b0), .ioctl_upload_req(1'b0), .ioctl_wait(1'b0)
   );
 
-  wire reset_request = RESET | !pll_locked | buttons[1] | status[0];
+  wire reset_request = RESET | !pll_locked;
   reg [2:0] reset_pipe = 3'b111;
   always @(posedge master_clock or posedge reset_request) begin
     if (reset_request) reset_pipe <= 3'b111;
@@ -42,6 +43,7 @@ module emu (
 
   famisoc_mister_core core (
     .master_clock(master_clock), .reset(reset_pipe[2]),
+    .soft_reset(buttons[1] | status[0]), .nes_mode(status[1]),
     .joystick_0(joystick_0), .joystick_1(joystick_1),
     .rgb({VGA_R, VGA_G, VGA_B}), .hs(VGA_HS), .vs(VGA_VS),
     .de(VGA_DE), .ce_pixel(CE_PIXEL), .pcm(AUDIO_L)

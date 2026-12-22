@@ -1,6 +1,6 @@
 // Fixed NROM-128 console. The HPS and vendor PLL live in emu.
 module famisoc_mister_core (
-  input  wire        master_clock, reset,
+  input  wire        master_clock, reset, soft_reset, nes_mode,
   input  wire [31:0] joystick_0, joystick_1,
   output wire [23:0] rgb,
   output wire        hs, vs, de, ce_pixel,
@@ -17,8 +17,17 @@ module famisoc_mister_core (
   wire [2:0] emphasis;
   wire [15:0] sample;
 
+  wire cpu_reset = reset | soft_reset;
+  wire ppu_reset = reset | (nes_mode & soft_reset);
   FamiConsole console (
-    .clock(master_clock), .reset(reset),
+    .clock(master_clock), .reset(cpu_reset),
+    .io_cartridgeIrq(1'b0),
+    .io_power_nesMode(nes_mode), .io_power_softReset(soft_reset & ~reset),
+    .io_power_putFirst(1'b0), .io_power_dmcReload(1'b0),
+    .io_power_aneMask(8'hee), .io_power_lxaMask(8'hee),
+    .io_power_ppuFlags(8'd0), .io_power_dotOffset(2'd0), .io_power_lateStrobe(1'b0),
+    .io_power_loadRam(1'b0), .io_power_loadOam(1'b0), .io_power_loadPalette(1'b0),
+    .io_power_address(11'd0), .io_power_data(8'd0),
     .io_cartridge_address(cartridge_address),
     .io_cartridge_readData(cartridge_data), .io_cartridge_readMask(cartridge_mask),
     .io_controllers_address(controller_address), .io_controllers_read(controller_read),
@@ -45,7 +54,7 @@ module famisoc_mister_core (
     nes_buttons = {joy[0], joy[1], joy[2], joy[3], joy[7:4]};
   endfunction
   ControllerPorts controllers (
-    .clock(master_clock), .reset(reset), .io_cpuEnable(cpu_enable), .io_putCycle(put_cycle),
+    .clock(master_clock), .reset(cpu_reset), .io_nesMode(nes_mode), .io_cpuEnable(cpu_enable), .io_putCycle(put_cycle),
     .io_buttons_0(nes_buttons(joystick_0)), .io_buttons_1(nes_buttons(joystick_1)),
     .io_bus_address(controller_address), .io_bus_read(controller_read),
     .io_bus_readStart(controller_read_start), .io_bus_writeStart(controller_write_start),
@@ -54,12 +63,12 @@ module famisoc_mister_core (
   );
 
   famisoc_video video (
-    .clock(master_clock), .reset(reset), .ppu_enable(ppu_enable),
+    .clock(master_clock), .reset(ppu_reset), .ppu_enable(ppu_enable),
     .dot(dot), .scanline(scanline), .pixel({emphasis, color}),
     .ce_pixel(ce_pixel), .hsync(hs), .vsync(vs), .de(de), .rgb(rgb)
   );
   always @(posedge master_clock) begin
-    if (reset) pcm <= 16'd0;
+    if (cpu_reset) pcm <= 16'd0;
     else if (pcm_valid) pcm <= sample;
   end
 endmodule

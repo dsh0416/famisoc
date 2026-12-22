@@ -3,20 +3,18 @@ package famisoc
 import chisel3._
 import famisoc.apu.ApuDebug
 import famisoc.bus.DevicePort
+import famisoc.cart.CartridgeBus
 import famisoc.cpu.CpuDebug
-import famisoc.ppu.{PpuCore, PpuDebug, PpuMemoryPort, PpuPixel}
+import famisoc.ppu.{PpuCore, PpuDebug, PpuPixel}
 
 /** CPU/APU SoC with a real 2C02 frontend. Cartridge CPU and PPU address spaces
   * remain external so mapper implementations can observe every access.
   */
 class FamiConsole extends Module {
-  val io = IO(new Bundle {
+  val io = IO(new CartridgeBus {
+    val power = Input(new PowerOn)
     val controllers = new DevicePort
-    val cartridge = new DevicePort
-    val ppuMemory = new PpuMemoryPort
-    val cpuEnable = Output(Bool())
     val putCycle = Output(Bool())
-    val ppuEnable = Output(Bool())
     val apuEnable = Output(Bool())
     val dmaActive = Output(Bool())
     val openBus = Output(UInt(8.W))
@@ -31,13 +29,16 @@ class FamiConsole extends Module {
   })
 
   val soc = Module(new FamiSoC)
-  val ppu = Module(new PpuCore)
+  soc.io.power := io.power
+  val ppu = withReset(reset.asBool && io.power.resetPpu) { Module(new PpuCore(preload = true)) }
+  io.power.connectPpu(ppu.io.power)
   ppu.io.enable := soc.io.ppuEnable
   ppu.io.cpu <> soc.io.ppu
   ppu.io.memory <> io.ppuMemory
   soc.io.nmi := ppu.io.nmi
   soc.io.controllers <> io.controllers
   soc.io.cartridge <> io.cartridge
+  soc.io.cartridgeIrq := io.cartridgeIrq
 
   io.cpuEnable := soc.io.cpuEnable
   io.putCycle := soc.io.putCycle

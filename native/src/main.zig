@@ -73,6 +73,7 @@ pub const Session = struct {
     progress_dots: std.atomic.Value(u64) = std.atomic.Value(u64).init(0),
     done: Atomic = Atomic.init(false),
     measuring: Atomic = Atomic.init(false),
+    reset_requested: Atomic = Atomic.init(false),
     inspect_requested: Atomic = Atomic.init(false),
     snapshot: c.FamiSnapshot = std.mem.zeroes(c.FamiSnapshot),
     snapshot_generation: u64 = 0,
@@ -94,10 +95,21 @@ pub const Session = struct {
         errdefer c.fami_destroy(model);
         const mutex = c.SDL_CreateMutex() orelse return error.MutexFailed;
         errdefer c.SDL_DestroyMutex(mutex);
-        errdefer c.SDL_DestroyMutex(mutex);
         s.* = .{ .model = model, .rom_crc = rom.crc, .mutex = mutex, .audio = audio, .seconds = options.seconds, .throttle = audio != null, .warmup = if (options.benchmark) options.warmup else 0, .capture = options.capture };
         const started = now();
-        if (c.fami_load(model, rom.prg.ptr, @intCast(rom.prg.len), rom.chr.ptr, @intFromBool(rom.vertical)) != 0) return error.ModelLoadFailed;
+        const power: c.FamiPowerOn = .{
+            .nes = @intFromBool(options.nes),
+            .put_first = @intFromBool(options.put_first),
+            .dmc_reload = @intFromBool(options.dmc_reload),
+            .late_strobe = @intFromBool(options.late_strobe),
+            .dot_offset = options.dot_offset,
+            .ppu_flags = options.ppu_flags,
+            .ane_mask = options.ane_mask,
+            .lxa_mask = options.lxa_mask,
+        };
+        if (c.fami_set_power(model, &power) != 0) return error.InvalidPower;
+        const chr = if (rom.chr.len == 0) null else rom.chr.ptr;
+        if (c.fami_load_nrom(model, rom.prg.ptr, @intCast(rom.prg.len), chr, @intFromBool(rom.vertical), rom.prg_ram_size) != 0) return error.ModelLoadFailed;
         s.stats.load_s = now() - started;
         return s;
     }
@@ -169,6 +181,10 @@ pub const Session = struct {
             }
         }
         while (!s.cancel.load(.acquire)) {
+            if (s.reset_requested.swap(false, .acq_rel)) {
+                if (c.fami_reset(s.model) != 0) return error.ModelResetFailed;
+                s.pcm = .{};
+            }
             if (s.inspect_requested.swap(false, .acq_rel)) s.publishSnapshot();
             const remaining = if (warming) warm_dots - total else limit - s.stats.dots;
             if (remaining == 0) {
@@ -286,16 +302,43 @@ pub fn openAudio() !*c.SDL_AudioStream {
     try check(c.SDL_SetAudioStreamGain(stream, 0.5));
     return stream;
 }
+fn testCartridgeRam() !void {
+    const bytes = try core.fixture(alloc, 1, false);
+    defer alloc.free(bytes);
+    bytes[5] = 0;
+    bytes[10] = 5; // 2 KiB PRG-RAM
+    bytes[11] = 7; // 8 KiB CHR-RAM
+    // After the fixture's warm-up, copy a mirrored PRG-RAM byte into CHR.
+    const loop = core.fixture_loop_offset + 21;
+    const program = [_]u8{
+        0xa9, 0x5a, 0x8d, 0, 0x60, // STA $6000
+        0xa9, 0x1f, 0x8d, 6, 0x20, // PPUADDR high
+        0xa9, 0xff, 0x8d, 6, 0x20, // PPUADDR low
+        0xad, 0, 0x78, 0x8d, 7, 0x20, // LDA $7800, STA $2007
+        0x4c, loop, 0xc0, // JMP to self
+    };
+    @memcpy(bytes[16 + core.fixture_loop_offset ..][0..program.len], &program);
+    const s = try Session.create(bytes[0 .. 16 + 16384], .{ .seconds = 0.05 }, null);
+    defer s.destroy();
+    try s.run();
+    var snapshot: c.FamiSnapshot = undefined;
+    if (c.fami_snapshot(s.model, &snapshot) != 0 or snapshot.vram[0x1fff] != 0x5a) return error.CartridgeRamMismatch;
+    if (c.fami_reset(s.model) != 0 or c.fami_snapshot(s.model, &snapshot) != 0 or snapshot.vram[0x1fff] != 0x5a) return error.CartridgeRamLost;
+    if (c.fami_load_nrom(s.model, bytes[16..].ptr, 16384, null, 0, 2048) != 0 or
+        c.fami_snapshot(s.model, &snapshot) != 0 or snapshot.vram[0x1fff] != 0) return error.CartridgeReloadMismatch;
+}
 fn selfTest() !void {
     if (c.fami_abi() != c.FAMISOC_ABI) return error.AbiMismatch;
+    try testCartridgeRam();
     for (1..3) |banks| for ([_]bool{ false, true }) |vertical| {
         const bytes = try core.fixture(alloc, @intCast(banks), vertical);
         defer alloc.free(bytes);
         const s = try Session.create(bytes, .{ .seconds = 0.1 }, null);
         defer s.destroy();
         try s.run();
-        if (s.stats.samples != 4799 or s.stats.events != 30 or s.stats.frames != 6 or s.stats.nmis < 5) return error.ModelRegression;
-        const loop: u16 = if (banks == 1) 0xc00a else 0x800a;
+        // The fixture polls two VBlanks before enabling NMIs (five writes per NMI).
+        if (s.stats.samples != 4799 or s.stats.events != 20 or s.stats.frames != 6 or s.stats.nmis != 4) return error.ModelRegression;
+        const loop = @as(u16, if (banks == 1) 0xc000 else 0x8000) + core.fixture_loop_offset;
         if (s.stats.pc < loop or s.stats.pc > loop + 2) return error.CpuRegression;
         // Fresh reload must not retain old RAM, audio or frame state.
         const restart = try Session.create(bytes, .{ .seconds = 0.1 }, null);
@@ -335,7 +378,7 @@ fn selfTest() !void {
 pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     const options = Options.parse(args) catch |err| {
-        std.debug.print("{s}\nUsage: famisoc [--rom game.nes] [--seconds 0..120] [--scale 1..8] [--exit-when-done] [--headless | --benchmark [--desktop]]\n", .{@errorName(err)});
+        std.debug.print("{s}\nUsage: famisoc [--rom game.nes] [--console famicom|nes] [--dot-offset 0..2] [--late-strobe] [--put-first] [--dmc-reload] [--ppu-flags byte] [--ane-mask byte] [--lxa-mask byte] [--seconds 0..120] [--scale 1..8] [--exit-when-done] [--headless | --benchmark [--desktop]]\n", .{@errorName(err)});
         return err;
     };
     if (c.fami_abi() != c.FAMISOC_ABI or c.fami_threads() != options.threads) return error.ModelBuildMismatch;

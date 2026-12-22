@@ -188,16 +188,33 @@ void FastPpu::spriteEvaluation(Registers& n, bool rendering, uint8_t height) {
 
 void FastPpu::tick() {
     if (reset) {
-        if (load) chr[loadAddress & 0x1fff] = loadData;
+        if (load) {
+            chr[loadAddress & 0x1fff] = loadData;
+            if (loadAddress < ciram.size()) ciram[loadAddress] = 0;
+        }
         // SplitPpuConsole's CIRAM write port is independent of PPU reset.
         const auto address = r.v & 0x3fff;
         if (ppuWrite && (ppuAddress & 7) == 7 && address >= 0x2000 && address < 0x3f00)
             ciram[nametableIndex(address)] = ppuWriteData;
-        r = Registers{};
-        r.scanline = 261;
-        r.oamReadLatch = r.evaluationLatch = 255;
-        r.secondary.fill(255);
-        palette.fill(0);
+        // A front-loader reset leaves OAM, palette, v and OAMADDR intact.
+        // Cold boot supplies a complete RAM image over successive reset edges.
+        Registers initial{};
+        initial.warmingUp = true;
+        initial.oddFrame = !softReset && (powerFlags & 1);
+        initial.vblank = softReset ? r.vblank : (powerFlags & 0x80) != 0;
+        initial.overflow = softReset ? r.overflow : (powerFlags & 0x20) != 0;
+        initial.oamReadLatch = initial.evaluationLatch = 255;
+        initial.secondary.fill(255);
+        if (softReset) {
+            initial.v = r.v;
+            initial.oamAddress = r.oamAddress;
+        } else {
+            if (loadPalette) palette[loadAddress & 31] = loadData & 63;
+            if (loadOam)
+                oam[loadAddress & 255] = loadData & ((loadAddress & 3) == 2 ? 0xe3 : 0xff);
+        }
+        std::copy_n(oam.begin(), initial.firstOamRow.size(), initial.firstOamRow.begin());
+        r = initial;
         frames = nmis = 0;
         return;
     }
@@ -255,7 +272,10 @@ void FastPpu::tick() {
     n.dataReadPipeline = ((r.dataReadPipeline << 1) | unsigned(dataRead)) & 7;
     if (r.addressLoad) --n.addressLoad;
     if (r.dataReadPipeline & 4) n.readBuffer = memoryData;
-    if (dataWrite && !cpuPalette && (externalAddress & 0x2000)) ciram[nametableIndex(externalAddress)] = ppuWriteData;
+    if (dataWrite && !cpuPalette) {
+        if (externalAddress & 0x2000) ciram[nametableIndex(externalAddress)] = ppuWriteData;
+        else if (chrRam) chr[externalAddress & 0x1fff] = ppuWriteData;
+    }
 
     if (statusRead) {
         n.statusVblank = r.vblank;
@@ -264,11 +284,14 @@ void FastPpu::tick() {
         n.suppressNmi = true;
         if (r.scanline == 241 && r.dot <= 1) n.suppressVblank = true;
     }
-    if (ppuWriteStart && reg == 0) n.control = ppuWriteData;
-    if (ppuWriteStart && reg == 1) n.maskWrite = ppuWriteData;
+    if (ppuWriteStart && !r.warmingUp && reg == 0) n.control = ppuWriteData;
+    if (ppuWriteStart && !r.warmingUp && reg == 1) n.maskWrite = ppuWriteData;
     if (ppuWrite) {
         n.ioLatch = ppuWriteData;
         n.latchAge.fill(1786840);
+    }
+    const bool heldInReset = r.warmingUp && (reg < 2 || reg == 5 || reg == 6);
+    if (ppuWrite && !heldInReset) {
         switch (reg) {
         case 0:
             n.control = ppuWriteData;
@@ -364,6 +387,7 @@ void FastPpu::tick() {
         n.suppressNmi = false;
     }
     if (r.scanline == 261 && r.dot == 1) {
+        n.warmingUp = false;
         n.vblank = n.zeroHit = n.overflow = n.suppressVblank = false;
     }
     if (r.dot == 340 || (r.scanline == 261 && r.dot == 339 && r.oddFrame && rendering)) {

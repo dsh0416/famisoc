@@ -9,6 +9,7 @@ pub const pixels = width * height;
 pub const dot_hz: f64 = 48000.0 * 13125.0 / 352.0 * 3.0;
 pub const Rom = struct {
     prg: []const u8,
+    prg_ram_size: u32,
     chr: []const u8,
     vertical: bool,
     crc: u32,
@@ -20,12 +21,22 @@ pub const Rom = struct {
         if (h[6] >> 4 != 0 or h[7] & 0xf0 != 0 or (nes2 and h[8] != 0)) return error.UnsupportedMapper;
         if (h[7] & 3 != 0 or h[6] & 14 != 0) return error.UnsupportedBoard;
         if ((nes2 and h[12] & 3 != 0) or (!nes2 and h[9] & 1 != 0)) return error.OnlyNtsc;
-        if (nes2 and (h[9] != 0 or h[10] != 0 or h[11] != 0 or h[14] != 0)) return error.UnsupportedSize;
-        if (!nes2 and h[8] != 0) return error.UnsupportedRam;
-        if ((h[4] != 1 and h[4] != 2) or h[5] != 1) return error.UnsupportedSize;
+        if ((h[4] != 1 and h[4] != 2) or h[5] > 1) return error.UnsupportedSize;
+        // NES 2.0 explicitly declares volatile CHR-RAM (shift 7 = 8 KiB).
+        // Legacy iNES infers it from a missing CHR-ROM bank.
+        if (nes2 and (h[9] != 0 or h[11] != (if (h[5] == 0) @as(u8, 7) else 0) or h[14] != 0)) return error.UnsupportedSize;
+        const ram: u32 = if (nes2) switch (h[10]) {
+            0 => 0,
+            5...7 => @as(u32, 64) << @intCast(h[10]),
+            else => return error.UnsupportedRam,
+        } else switch (h[8]) {
+            0 => 0,
+            1 => 8192,
+            else => return error.UnsupportedRam,
+        };
         const size = @as(usize, h[4]) * 16384;
-        if (bytes.len != 16 + size + 8192) return error.InvalidLength;
-        return .{ .prg = bytes[16 .. 16 + size], .chr = bytes[16 + size ..], .vertical = h[6] & 1 != 0, .crc = std.hash.Crc32.hash(bytes[16..]) };
+        if (bytes.len != 16 + size + @as(usize, h[5]) * 8192) return error.InvalidLength;
+        return .{ .prg = bytes[16 .. 16 + size], .prg_ram_size = ram, .chr = bytes[16 + size ..], .vertical = h[6] & 1 != 0, .crc = std.hash.Crc32.hash(bytes[16..]) };
     }
 };
 pub const Pcm = struct {
@@ -85,12 +96,23 @@ pub const Viewport = struct {
         return .{ .x = @divTrunc(w - vw, 2), .y = menu + @divTrunc(available - vh, 2), .w = vw, .h = vh };
     }
 };
+// Clear a possible power-on VBlank, then wait for two fresh VBlanks so the
+// 2C02 accepts register writes. Keep in sync with AudioTestRom.startup.
+const startup = [_]u8{
+    0x78, 0xd8, 0xa2, 0xff, 0x9a, // SEI, CLD, LDX #$ff, TXS
+    0x2c, 2, 0x20, // BIT $2002
+    0x2c, 2, 0x20, 0x10, 0xfb, // BIT $2002, BPL -5
+    0x2c, 2, 0x20, 0x10, 0xfb,
+};
+pub const fixture_loop_offset = startup.len + 5;
+
 pub fn fixture(allocator: std.mem.Allocator, banks: u8, vertical: bool) ![]u8 {
     const bytes = try allocator.alloc(u8, 16 + @as(usize, banks) * 16384 + 8192);
     @memset(bytes, 0);
     @memcpy(bytes[0..8], &[_]u8{ 0x4e, 0x45, 0x53, 0x1a, banks, 1, @intFromBool(vertical), 8 });
     const page: u8 = if (banks == 1) 0xc0 else 0x80;
-    @memcpy(bytes[16..29], &[_]u8{ 0x78, 0xd8, 0xa2, 0xff, 0x9a, 0xa9, 0x80, 0x8d, 0, 0x20, 0x4c, 0x0a, page });
+    @memcpy(bytes[16..][0..startup.len], &startup);
+    @memcpy(bytes[16 + startup.len ..][0..8], &[_]u8{ 0xa9, 0x80, 0x8d, 0, 0x20, 0x4c, fixture_loop_offset, page });
     const nmi = [_]u8{ 0x48, 0xa9, 1, 0x8d, 0x15, 0x40, 0xa9, 0xbf, 0x8d, 0, 0x40, 0xa9, 8, 0x8d, 1, 0x40, 0xa9, 0xfd, 0x8d, 2, 0x40, 0xa9, 8, 0x8d, 3, 0x40, 0x68, 0x40 };
     @memcpy(bytes[272..][0..nmi.len], &nmi);
     const vectors = 16 + @as(usize, banks) * 16384 - 6;
@@ -99,9 +121,7 @@ pub fn fixture(allocator: std.mem.Allocator, banks: u8, vertical: bool) ![]u8 {
 }
 pub fn graphicsFixture(allocator: std.mem.Allocator, banks: u8, vertical: bool) ![]u8 {
     const bytes = try fixture(allocator, banks, vertical);
-    var index: usize = 16;
-    @memcpy(bytes[index..][0..5], &[_]u8{ 0x78, 0xd8, 0xa2, 0xff, 0x9a });
-    index += 5;
+    var index: usize = 16 + startup.len;
     const writes = [_][2]u16{
         .{ 0x2000, 0 },    .{ 0x2001, 0 }, // read PPUSTATUS follows these writes
         .{ 0x2006, 0x3f }, .{ 0x2006, 0 },
@@ -166,7 +186,8 @@ test "unsupported cartridge features fail before creating a model" {
         .{ .index = 7, .value = 4, .err = error.UnsupportedHeader },
         .{ .index = 8, .value = 1, .err = error.UnsupportedMapper },
         .{ .index = 9, .value = 1, .err = error.UnsupportedSize },
-        .{ .index = 10, .value = 1, .err = error.UnsupportedSize },
+        .{ .index = 10, .value = 1, .err = error.UnsupportedRam },
+        .{ .index = 10, .value = 0x70, .err = error.UnsupportedRam },
         .{ .index = 11, .value = 1, .err = error.UnsupportedSize },
         .{ .index = 12, .value = 1, .err = error.OnlyNtsc },
         .{ .index = 14, .value = 1, .err = error.UnsupportedSize },
@@ -180,11 +201,33 @@ test "unsupported cartridge features fail before creating a model" {
     }
     bytes[7] = 0;
     _ = try Rom.parse(bytes); // iNES and NES 2.0 have different RAM/timing fields.
-    bytes[8] = 1;
+    bytes[8] = 2;
     try std.testing.expectError(error.UnsupportedRam, Rom.parse(bytes));
     bytes[8] = 0;
     bytes[9] = 1;
     try std.testing.expectError(error.OnlyNtsc, Rom.parse(bytes));
+}
+test "NROM cartridge RAM and exact CHR payload length" {
+    const bytes = try fixture(std.testing.allocator, 1, false);
+    defer std.testing.allocator.free(bytes);
+    try std.testing.expectEqual(0, (try Rom.parse(bytes)).prg_ram_size);
+    bytes[5] = 0;
+    bytes[11] = 7;
+    try std.testing.expectError(error.InvalidLength, Rom.parse(bytes));
+    const no_chr = bytes[0 .. 16 + 16384];
+    for ([_]u8{ 5, 6, 7 }, [_]u32{ 2048, 4096, 8192 }) |shift, size| {
+        bytes[10] = shift;
+        const rom = try Rom.parse(no_chr);
+        try std.testing.expectEqual(size, rom.prg_ram_size);
+        try std.testing.expectEqual(0, rom.chr.len);
+    }
+    bytes[7] = 0;
+    bytes[8] = 1;
+    bytes[10] = 0;
+    bytes[11] = 0;
+    const legacy = try Rom.parse(no_chr);
+    try std.testing.expectEqual(8192, legacy.prg_ram_size);
+    try std.testing.expectEqual(0, legacy.chr.len);
 }
 test "viewport excludes menu and handles small and minimized windows" {
     try std.testing.expectEqual(Viewport{ .x = 194, .y = 142, .w = 512, .h = 480 }, Viewport.fit(900, 732, 32));

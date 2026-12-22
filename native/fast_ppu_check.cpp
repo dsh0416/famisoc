@@ -11,9 +11,10 @@
 
 namespace {
 constexpr int chrSize = 8192;
-constexpr int setupEnd = 48000;
-constexpr int warmReset = 491210;
-constexpr int quietStart = 495000;
+constexpr int setupStart = 90000; // Past pre-render dot 1 on the initial frame.
+constexpr int setupEnd = setupStart + 48000;
+constexpr int warmReset = 491211;
+constexpr int quietStart = warmReset + setupStart + 3000;
 constexpr int comparisonDots = 2400000;
 
 struct Bus {
@@ -24,6 +25,7 @@ struct Bus {
 
 struct Stimulus {
     uint32_t state;
+    const bool chrRam = (state & 1) != 0;
     Bus bus{};
     uint16_t inspect{};
     uint8_t chrByte{};
@@ -43,10 +45,15 @@ struct Stimulus {
         if (step < 0 || step % 3 != 0) return;
         const uint32_t bits = random();
         const uint8_t data = static_cast<uint8_t>(bits >> 18);
-        if (step < 768) {
+        if (step == warmReset) {
+            bus = {};
+        } else if (step < setupStart) {
+            // Exercise the locked registers before setting up the renderer.
+            bus = {static_cast<uint16_t>(step / 3 % 8), data, false, true};
+        } else if (step < setupStart + 768) {
             bus = {4, data, false, true};
         } else if (step < setupEnd) {
-            const unsigned slot = (step - 768) / 3;
+            const unsigned slot = (step - setupStart - 768) / 3;
             if (slot == 0) bus = {6, 0x3f, false, true};
             else if (slot == 1) bus = {6, 0, false, true};
             else if (slot >= 3 && slot < 35)
@@ -71,6 +78,11 @@ struct Stimulus {
     template<class Ppu>
     void drive(Ppu& ppu, int step) const {
         ppu.reset = step < 0 || step == warmReset;
+        ppu.softReset = step == warmReset;
+        ppu.powerFlags = 0xa1;
+        ppu.loadOam = step < 0 && step >= -256;
+        ppu.loadPalette = step < 0 && step >= -32;
+        ppu.chrRam = chrRam;
         ppu.load = step < 0;
         ppu.loadAddress = static_cast<unsigned>(step) & (chrSize - 1);
         ppu.loadData = chrByte;
@@ -139,7 +151,7 @@ bool compare(VerilatedContext& context, uint32_t seed) {
             if (!match(reference, candidate, seed, step)) return false;
             if (candidate.pixelValid) colors |= uint64_t{1} << (candidate.pixel & 63);
             zeroHit |= (candidate.ppuState >> 55) & 1;
-            overflow |= (candidate.ppuState >> 54) & 1;
+            if (step >= setupStart) overflow |= (candidate.ppuState >> 54) & 1;
         }
     }
     std::printf("%d dots matched on both clock levels, seed %u, %d colors, "

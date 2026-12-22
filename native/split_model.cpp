@@ -98,34 +98,69 @@ void fami_destroy(FamiModel* model) {
     } catch (...) {}
 }
 
-int fami_reset(FamiModel* m) {
+static int resetConsole(FamiModel* m, bool soft) {
     if (!m) return -1;
     try {
         holdReset(*m);
+        m->cpu->power_softReset = soft;
+        m->ppu->softReset = soft;
+        m->ppu->reset = !soft || m->cpu->power_nesMode;
         m->capturing = false;
         m->expected = 0;
         m->nmiGuard = 0;
         m->cpu->buttons1 = m->cpu->buttons2 = 0;
         m->cpu->load = m->ppu->load = 0;
         bindSplitContext(m->cpuContext);
+        if (!soft) preloadRam(*m->cpu, m->power, [&] { resetTick(m->cpuContext, *m->cpu); });
         resetTick(m->cpuContext, *m->cpu);
         resetTick(m->cpuContext, *m->cpu);
+        m->cpu->power_softReset = 0;
         m->cpu->reset = m->cpu->clock = 0;
         m->cpu->eval();
         bindSplitContext(m->ppuContext);
+        if (!soft) {
+            preloadPpu(m->power, [&](bool palette, unsigned index, uint8_t value) {
+                m->ppu->loadAddress = index;
+                m->ppu->loadData = value;
+                m->ppu->loadOam = !palette;
+                m->ppu->loadPalette = palette;
+                resetTick(m->ppuContext, *m->ppu);
+            });
+            m->ppu->loadOam = m->ppu->loadPalette = 0;
+        }
         resetTick(m->ppuContext, *m->ppu);
         resetTick(m->ppuContext, *m->ppu);
+        m->ppu->softReset = 0;
         m->ppu->reset = m->ppu->clock = 0;
         m->ppu->eval();
         return 0;
     } catch (...) { return -2; }
 }
 
+int fami_set_power(FamiModel* m, const FamiPowerOn* power) {
+    if (!m || !power || !validPower(*power)) return -1;
+    m->power = *power;
+    return 0;
+}
+
+static int power_on(FamiModel* m) { return resetConsole(m, false); }
+int fami_reset(FamiModel* m) { return resetConsole(m, true); }
+
 int fami_load(FamiModel* m, const uint8_t* prg, uint32_t size, const uint8_t* chr, uint32_t vertical) {
-    if (!m || !prg || !chr || (size != 16384 && size != 32768) || vertical > 1) return -1;
+    return chr ? fami_load_nrom(m, prg, size, chr, vertical, 0) : -1;
+}
+
+int fami_load_nrom(FamiModel* m, const uint8_t* prg, uint32_t size, const uint8_t* chr,
+                   uint32_t vertical, uint32_t ramSize) {
+    if (!m || !prg || (size != 16384 && size != 32768) || vertical > 1 ||
+        (ramSize && ramSize != 2048 && ramSize != 4096 && ramSize != 8192)) return -1;
     try {
         holdReset(*m);
+        configurePower(*m->cpu, m->power);
+        m->ppu->powerFlags = m->power.ppu_flags;
         m->cpu->prg32 = size == 32768;
+        m->cpu->prgRamMask = ramSize ? ramSize - 1 : 0;
+        m->ppu->chrRam = !chr;
         m->ppu->vertical = vertical;
         // Preserve the reference model's reset edge count, including clocks
         // used for loading the other domain's memory.
@@ -143,11 +178,11 @@ int fami_load(FamiModel* m, const uint8_t* prg, uint32_t size, const uint8_t* ch
             m->ppu->load = i >= size;
             if (m->ppu->load) {
                 m->ppu->loadAddress = i - size;
-                m->ppu->loadData = chr[i - size];
+                m->ppu->loadData = chr ? chr[i - size] : 0;
             }
             resetTick(m->ppuContext, *m->ppu);
         }
-        return fami_reset(m);
+        return power_on(m);
     } catch (...) { return -2; }
 }
 

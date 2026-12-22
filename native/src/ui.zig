@@ -5,7 +5,7 @@ const Inspector = @import("inspector.zig").Inspector;
 const c = app.c;
 const alloc = std.heap.page_allocator;
 const menu_height = 28;
-const Action = enum { none, open, restart, stop, screenshot, inspect, quit };
+const Action = enum { none, open, restart, reset, stop, screenshot, inspect, quit };
 
 // Original compact 5x7 menu font. UI pixels never enter the game framebuffer.
 fn glyph(char: u8) [5]u8 {
@@ -322,6 +322,7 @@ pub fn run(options: app.Options, fixture: ?[]const u8) !void {
                         c.SDLK_ESCAPE => .quit,
                         c.SDLK_O => .open,
                         c.SDLK_R => .restart,
+                        c.SDLK_F2 => .reset,
                         c.SDLK_S => .stop,
                         c.SDLK_F12 => .screenshot,
                         c.SDLK_F1 => .inspect,
@@ -344,6 +345,7 @@ pub fn run(options: app.Options, fixture: ?[]const u8) !void {
             }
         }
         if (session) |s| {
+            if (action == .reset) s.reset_requested.store(true, .release);
             var buttons: u8 = 0;
             if (c.SDL_GetKeyboardFocus() == d.window) {
                 const keys = c.SDL_GetKeyboardState(null);
