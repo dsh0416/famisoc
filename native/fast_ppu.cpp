@@ -26,11 +26,23 @@ uint8_t reverseBits(uint8_t value) {
 }
 
 unsigned FastPpu::nametableIndex(uint16_t address) const {
-    return ((vertical ? address : address >> 1) & 0x400) | (address & 0x3ff);
+    const unsigned offset = address & 0x3ff;
+    switch (mirroring) {
+    case 1: return address & 0x7ff;
+    case 2: return offset;
+    case 3: return 0x400 | offset;
+    case 4: return address & 0xfff;
+    default: return ((address >> 1) & 0x400) | offset;
+    }
+}
+
+unsigned FastPpu::patternIndex(uint16_t address) const {
+    const unsigned bank = (chrBanks >> ((address >> 10) * 8)) & 255;
+    return (bank << 10) | (address & 0x3ff);
 }
 
 uint8_t FastPpu::readMemory(uint16_t address) const {
-    return address & 0x2000 ? ciram[nametableIndex(address)] : chr[address & 0x1fff];
+    return address & 0x2000 ? ciram[nametableIndex(address)] : chr[patternIndex(address)];
 }
 
 uint8_t FastPpu::status() const {
@@ -83,10 +95,16 @@ void FastPpu::updateRaster() {
     pixel = ((r.mask & 0xe0) << 1) | (palette[paletteIndex(address)] & ((r.mask & 1) ? 0x30 : 0x3f));
 }
 
-void FastPpu::updateReadPorts() {
-    inspectData = inspectAddress >= 0x3f00 ? palette[paletteIndex(inspectAddress)] : readMemory(inspectAddress);
+void FastPpu::updateBus() {
+    const auto address = ppuWrite && (ppuAddress & 7) == 7 ? r.v : fetchAddress();
+    ppuA12 = (address & 0x1000) != 0;
     ppuReadData = readRegister();
     ppuReadMask = 0xff;
+}
+
+void FastPpu::updateReadPorts() {
+    updateBus();
+    inspectData = inspectAddress >= 0x3f00 ? palette[paletteIndex(inspectAddress)] : readMemory(inspectAddress);
     ppuState = (uint64_t(status()) << 49) | (uint64_t(r.mask) << 41) | (uint64_t(r.control) << 33) |
                (uint64_t(r.v) << 18) | (uint64_t(r.dot) << 9) | r.scanline;
 }
@@ -110,10 +128,7 @@ void FastPpu::prepareDot(bool readBus) {
         initialized = true;
         previousReset = reset;
     }
-    if (readBus) {
-        ppuReadData = readRegister();
-        ppuReadMask = 0xff;
-    }
+    if (readBus) updateBus();
 }
 
 void FastPpu::advanceDot() {
@@ -186,10 +201,47 @@ void FastPpu::spriteEvaluation(Registers& n, bool rendering, uint8_t height) {
     }
 }
 
+// A12 is the actual address pin, including idle and CPU-driven accesses.
+// The mapper samples it before this dot advances, independently of /RD.
+uint16_t FastPpu::fetchAddress() const {
+    const bool active = (r.mask & 0x18) && (r.scanline < 240 || r.scanline == 261);
+    const bool dataRead = ppuRead && (ppuAddress & 7) == 7;
+    const uint16_t cpuAddress = r.v & 0x3fff;
+    const bool cpuPalette = cpuAddress >= 0x3f00;
+    const uint16_t cpuMemory = dataRead && cpuPalette ? cpuAddress - 0x1000 : cpuAddress;
+    const bool spriteFetch = active && r.dot >= 257 && r.dot <= 320;
+    const unsigned phase = r.dot & 7;
+    const unsigned slot = ((r.dot - 1u) >> 3) & 7, spritePhase = (r.dot - 1u) & 7;
+    const uint8_t height = (r.control & 0x20) ? 16 : 8;
+    const bool cadence = active && r.dot >= 1 && r.dot <= 340;
+    // Mirror PpuCore's idle pattern address and skipped-dot exception.
+    if (active && r.scanline < 240 && r.dot == 0) {
+        if (r.counterStart & 1) return 0x2000 | (r.v & 0xfff);
+        return ((r.control & 16) << 8) | (r.nextTile << 4) | ((r.v >> 12) & 7);
+    }
+    uint16_t address = cpuMemory;
+    if (cadence) {
+        address = 0x2000 | (r.v & 0xfff);
+        if (spriteFetch && spritePhase >= 4) {
+            const auto& s = r.sprites[slot];
+            const unsigned base = height == 16 ? ((s.tile & 1) << 12) | ((s.tile & 0xfe) << 4) | ((s.row & 8) << 1)
+                                               : ((r.control & 8) << 9) | (s.tile << 4);
+            address = base + (s.row & 7) + (spritePhase >= 6 ? 8 : 0);
+        } else if (!spriteFetch && r.dot < 337) {
+            if (phase == 3 || phase == 4)
+                address = 0x23c0 | (r.v & 0xc00) | ((r.v >> 4) & 0x38) | ((r.v >> 2) & 7);
+            else if (phase != 1 && phase != 2)
+                address = ((r.control & 16) << 8) | (r.nextTile << 4) | ((r.v >> 12) & 7) |
+                          (phase == 7 || phase == 0 ? 8 : 0);
+        }
+    }
+    return address;
+}
+
 void FastPpu::tick() {
     if (reset) {
         if (load) {
-            chr[loadAddress & 0x1fff] = loadData;
+            chr[loadAddress & 0x3ffff] = loadData;
             if (loadAddress < ciram.size()) ciram[loadAddress] = 0;
         }
         // SplitPpuConsole's CIRAM write port is independent of PPU reset.
@@ -240,31 +292,15 @@ void FastPpu::tick() {
     const bool dataWrite = ppuWrite && reg == 7;
     const uint16_t cpuAddress = r.v & 0x3fff;
     const bool cpuPalette = cpuAddress >= 0x3f00;
-    const uint16_t cpuMemory = dataRead && cpuPalette ? cpuAddress - 0x1000 : cpuAddress;
-    const bool spriteFetch = active && r.dot >= 257 && r.dot <= 320;
     const unsigned phase = r.dot & 7;
     const unsigned slot = ((r.dot - 1u) >> 3) & 7, spritePhase = (r.dot - 1u) & 7;
     const uint8_t height = (r.control & 0x20) ? 16 : 8;
+    const bool spriteFetch = active && r.dot >= 257 && r.dot <= 320;
     const bool cadence = active && r.dot >= 1 && r.dot <= 340;
     const bool ale = (cadence && (r.dot & 1)) || (r.dataReadPipeline & 1);
     const bool memoryRead = (cadence && !(r.dot & 1)) || (r.dataReadPipeline & 4);
-    uint16_t address = cpuMemory;
-    if (cadence) {
-        address = 0x2000 | (r.v & 0xfff);
-        if (spriteFetch && spritePhase >= 4) {
-            const auto& s = r.sprites[slot];
-            const unsigned base = height == 16 ? ((s.tile & 1) << 12) | ((s.tile & 0xfe) << 4) | ((s.row & 8) << 1)
-                                               : ((r.control & 8) << 9) | (s.tile << 4);
-            address = base + (s.row & 7) + (spritePhase >= 6 ? 8 : 0);
-        } else if (!spriteFetch && r.dot < 337) {
-            if (phase == 3 || phase == 4)
-                address = 0x23c0 | (r.v & 0xc00) | ((r.v >> 4) & 0x38) | ((r.v >> 2) & 7);
-            else if (phase != 1 && phase != 2)
-                address = ((r.control & 16) << 8) | (r.nextTile << 4) | ((r.v >> 12) & 7) |
-                          (phase == 7 || phase == 0 ? 8 : 0);
-        }
-    }
-    const uint16_t externalAddress = dataWrite ? cpuMemory : (memoryRead ?
+    const uint16_t address = fetchAddress();
+    const uint16_t externalAddress = dataWrite ? cpuAddress : (memoryRead ?
         (address & 0x3f00) | (ale ? r.lastMemoryData : r.addressLatch) : address);
     const uint8_t memoryData = readMemory(externalAddress);
     if (ale) n.addressLatch = memoryRead ? r.lastMemoryData : static_cast<uint8_t>(address);
@@ -274,7 +310,7 @@ void FastPpu::tick() {
     if (r.dataReadPipeline & 4) n.readBuffer = memoryData;
     if (dataWrite && !cpuPalette) {
         if (externalAddress & 0x2000) ciram[nametableIndex(externalAddress)] = ppuWriteData;
-        else if (chrRam) chr[externalAddress & 0x1fff] = ppuWriteData;
+        else if (chrRam) chr[patternIndex(externalAddress)] = ppuWriteData;
     }
 
     if (statusRead) {

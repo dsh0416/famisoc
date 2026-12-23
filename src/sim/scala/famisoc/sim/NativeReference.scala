@@ -4,11 +4,11 @@ import chisel3._
 import chisel3.util.Cat
 import chisel3.simulator.{ChiselSim, PeekPokeAPI}
 import java.nio.{ByteBuffer, ByteOrder}
-import java.nio.file.{Files, Paths}
+import java.nio.file.{Files, Path, Paths}
 import scala.collection.mutable.ArrayBuffer
 
-class NativeReferenceHarness(size: Int, prg: String, chr: String, vertical: Boolean, directory: String)
-  extends FastRomAudioHarness(size, prg, chr, vertical) {
+class NativeReferenceHarness(rom: CartridgeImage, hexDirectory: Path, directory: String)
+  extends FastRomAudioHarness(rom, hexDirectory) {
   val cpuState = IO(Output(UInt(48.W)))
   val cycleCount = IO(Output(UInt(64.W)))
   cpuState := Cat(cpu.io.debug.opcode, cpu.io.debug.status, cpu.io.debug.sp, cpu.io.debug.y, cpu.io.debug.x, cpu.io.debug.a)
@@ -34,11 +34,10 @@ object NativeReference extends ChiselSim with PeekPokeAPI {
       bytes(6) = (if(vertical) 1 else 0).toByte
       val name = s"nrom-$banks-${if(vertical) "v" else "h"}${if(graphics) "-graphics" else ""}"
       Files.write(directory.resolve(s"$name.nes"), bytes)
-      val rom = NromImage.parse(bytes)
-      val prg = rom.writePrgHex(directory); val chr = rom.writeChrHex(directory)
+      val rom = CartridgeImage.parse(bytes)
       val framesDirectory = directory.resolve(s"$name-frames")
       Files.createDirectories(framesDirectory)
-      simulate(new NativeReferenceHarness(rom.prg.length, prg.toString, chr.toString, vertical, framesDirectory.toString),
+      simulate(new NativeReferenceHarness(rom, directory, framesDirectory.toString),
         settings = AudioSimulation.fastSettings[NativeReferenceHarness]) { dut =>
         dut.sampleAddress.poke(0); dut.eventAddress.poke(0); dut.frameAddress.poke(0)
         dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)

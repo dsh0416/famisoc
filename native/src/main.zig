@@ -1,5 +1,6 @@
 const std = @import("std");
 const core = @import("core.zig");
+const Battery = @import("battery.zig");
 pub const c = @cImport({
     @cDefine("SDL_MAIN_HANDLED", "1");
     @cInclude("SDL3/SDL.h");
@@ -22,7 +23,7 @@ pub fn readFile(path: [:0]const u8) ![]u8 {
     const file = c.SDL_IOFromFile(path, "rb") orelse return error.OpenRomFailed;
     defer _ = c.SDL_CloseIO(file);
     const len = c.SDL_GetIOSize(file);
-    if (len < 0 or len > 16 + 32768 + 8192) return error.InvalidRomSize;
+    if (len < 0 or len > core.Rom.max_size) return error.InvalidRomSize;
     const bytes = try alloc.alloc(u8, @intCast(len));
     errdefer alloc.free(bytes);
     if (c.SDL_ReadIO(file, bytes.ptr, bytes.len) != bytes.len) return error.ReadRomFailed;
@@ -61,6 +62,7 @@ pub const Stats = struct {
 };
 pub const Session = struct {
     model: *c.FamiModel,
+    battery: ?Battery = null,
     rom_crc: u32,
     raw: [core.pixels]u16 = @splat(0),
     front: [core.pixels]u32 = @splat(0xff000000),
@@ -87,7 +89,7 @@ pub const Session = struct {
     throttle: bool = false,
     warmup: f64 = 0,
     capture: ?[:0]const u8 = null,
-    pub fn create(bytes: []const u8, options: Options, audio: ?*c.SDL_AudioStream) !*Session {
+    pub fn create(io: std.Io, bytes: []const u8, options: Options, audio: ?*c.SDL_AudioStream) !*Session {
         const rom = try core.Rom.parse(bytes);
         const s = try alloc.create(Session);
         errdefer alloc.destroy(s);
@@ -109,13 +111,35 @@ pub const Session = struct {
         };
         if (c.fami_set_power(model, &power) != 0) return error.InvalidPower;
         const chr = if (rom.chr.len == 0) null else rom.chr.ptr;
-        if (c.fami_load_nrom(model, rom.prg.ptr, @intCast(rom.prg.len), chr, @intFromBool(rom.vertical), rom.prg_ram_size) != 0) return error.ModelLoadFailed;
+        if (c.fami_load_cart(model, rom.prg.ptr, @intCast(rom.prg.len), chr, @intCast(rom.chr.len), rom.mapper, rom.flags, rom.prg_ram_size) != 0) return error.ModelLoadFailed;
+        if (rom.battery and !options.benchmark) {
+            const save = try Battery.open(.cwd(), io, alloc, options.rom orelse return error.MissingSavePath, rom.prg_ram_size);
+            errdefer save.deinit(alloc);
+            if (save.present and c.fami_prg_ram(model, save.bytes().ptr, rom.prg_ram_size, 1) != 0) return error.SaveRestoreFailed;
+            s.battery = save;
+        }
         s.stats.load_s = now() - started;
         return s;
     }
-    pub fn destroy(s: *Session) void {
+    fn stop(s: *Session) void {
         s.cancel.store(true, .release);
         if (s.thread) |thread| thread.join();
+        s.thread = null;
+    }
+    pub fn flushBattery(s: *Session, io: std.Io) !?[:0]u8 {
+        const save = s.battery orelse return null;
+        s.stop();
+        if (s.failure != null) return null;
+        var ram: [8192]u8 = undefined;
+        const len = save.bytes().len;
+        if (c.fami_prg_ram(s.model, &ram, @intCast(len), 0) != 0) return error.SaveReadFailed;
+        const recovery = try save.commit(.cwd(), io, alloc, ram[0..len]);
+        if (recovery) |path| std.debug.print("Save changed on disk. Progress saved to {s}\n", .{path});
+        return recovery;
+    }
+    pub fn destroy(s: *Session) void {
+        s.stop();
+        if (s.battery) |save| save.deinit(alloc);
         if (s.audio != null) {
             _ = c.SDL_PauseAudioStreamDevice(s.audio);
             _ = c.SDL_ClearAudioStream(s.audio);
@@ -302,7 +326,7 @@ pub fn openAudio() !*c.SDL_AudioStream {
     try check(c.SDL_SetAudioStreamGain(stream, 0.5));
     return stream;
 }
-fn testCartridgeRam() !void {
+fn testCartridgeRam(io: std.Io) !void {
     const bytes = try core.fixture(alloc, 1, false);
     defer alloc.free(bytes);
     bytes[5] = 0;
@@ -318,7 +342,7 @@ fn testCartridgeRam() !void {
         0x4c, loop, 0xc0, // JMP to self
     };
     @memcpy(bytes[16 + core.fixture_loop_offset ..][0..program.len], &program);
-    const s = try Session.create(bytes[0 .. 16 + 16384], .{ .seconds = 0.05 }, null);
+    const s = try Session.create(io, bytes[0 .. 16 + 16384], .{ .seconds = 0.05 }, null);
     defer s.destroy();
     try s.run();
     var snapshot: c.FamiSnapshot = undefined;
@@ -327,13 +351,13 @@ fn testCartridgeRam() !void {
     if (c.fami_load_nrom(s.model, bytes[16..].ptr, 16384, null, 0, 2048) != 0 or
         c.fami_snapshot(s.model, &snapshot) != 0 or snapshot.vram[0x1fff] != 0) return error.CartridgeReloadMismatch;
 }
-fn selfTest() !void {
+fn selfTest(io: std.Io) !void {
     if (c.fami_abi() != c.FAMISOC_ABI) return error.AbiMismatch;
-    try testCartridgeRam();
+    try testCartridgeRam(io);
     for (1..3) |banks| for ([_]bool{ false, true }) |vertical| {
         const bytes = try core.fixture(alloc, @intCast(banks), vertical);
         defer alloc.free(bytes);
-        const s = try Session.create(bytes, .{ .seconds = 0.1 }, null);
+        const s = try Session.create(io, bytes, .{ .seconds = 0.1 }, null);
         defer s.destroy();
         try s.run();
         // The fixture polls two VBlanks before enabling NMIs (five writes per NMI).
@@ -341,7 +365,7 @@ fn selfTest() !void {
         const loop = @as(u16, if (banks == 1) 0xc000 else 0x8000) + core.fixture_loop_offset;
         if (s.stats.pc < loop or s.stats.pc > loop + 2) return error.CpuRegression;
         // Fresh reload must not retain old RAM, audio or frame state.
-        const restart = try Session.create(bytes, .{ .seconds = 0.1 }, null);
+        const restart = try Session.create(io, bytes, .{ .seconds = 0.1 }, null);
         defer restart.destroy();
         var snapshot: c.FamiSnapshot = undefined;
         if (c.fami_snapshot(restart.model, &snapshot) != 0 or snapshot.cpu_cycles != 0) return error.SnapshotRegression;
@@ -351,7 +375,7 @@ fn selfTest() !void {
     for ([_]bool{ false, true }) |vertical| {
         const graphics = try core.graphicsFixture(alloc, 1, vertical);
         defer alloc.free(graphics);
-        const s = try Session.create(graphics, .{ .seconds = 0.1 }, null);
+        const s = try Session.create(io, graphics, .{ .seconds = 0.1 }, null);
         defer s.destroy();
         try s.run();
         var snapshot: c.FamiSnapshot = undefined;
@@ -362,12 +386,12 @@ fn selfTest() !void {
     const bytes = try core.fixture(alloc, 1, false);
     defer alloc.free(bytes);
     bytes[16] = 2; // Unsupported opcode jams; the worker must report, not hang.
-    const jam = try Session.create(bytes, .{ .seconds = 0.1 }, null);
+    const jam = try Session.create(io, bytes, .{ .seconds = 0.1 }, null);
     defer jam.destroy();
     if (jam.run()) |_| return error.ExpectedJam else |err| if (err != error.CpuJammed) return err;
     const good = try core.fixture(alloc, 1, false);
     defer alloc.free(good);
-    const cancel = try Session.create(good, .{}, null);
+    const cancel = try Session.create(io, good, .{}, null);
     defer cancel.destroy();
     try cancel.start();
     c.SDL_Delay(10);
@@ -385,7 +409,7 @@ pub fn main(init: std.process.Init) !void {
     c.SDL_SetMainReady();
     try check(c.SDL_Init(0));
     defer c.SDL_Quit();
-    if (options.self_test) return selfTest();
+    if (options.self_test) return selfTest(init.io);
     if (options.audio_test) {
         try check(c.SDL_InitSubSystem(c.SDL_INIT_AUDIO));
         const audio = try openAudio();
@@ -411,16 +435,17 @@ pub fn main(init: std.process.Init) !void {
         const repeats = if (o.benchmark) o.repeats else 1;
         for (0..repeats) |_| {
             if (o.desktop) {
-                try ui.run(o, bytes);
+                try ui.run(init.io, o, bytes);
             } else {
-                const s = try Session.create(bytes, o, null);
+                const s = try Session.create(init.io, bytes, o, null);
                 defer s.destroy();
                 try s.run();
+                if (try s.flushBattery(init.io)) |path| alloc.free(path);
                 s.stats.report(s.rom_crc);
                 if (o.screenshot) |path| if (c.fami_png(path, @ptrCast(&s.front), 256, 240) != 0) return error.ScreenshotFailed;
             }
         }
         return;
     }
-    try ui.run(options, null);
+    try ui.run(init.io, options, null);
 }

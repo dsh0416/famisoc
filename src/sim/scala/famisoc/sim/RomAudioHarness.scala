@@ -6,6 +6,7 @@ import chisel3.util.experimental.loadMemoryFromFileInline
 import famisoc.FamiSoC
 import famisoc.bus.DevicePort
 import famisoc.cart.NromPrg
+import java.nio.file.Path
 
 /** NOT a PPU implementation. Only the frame clock, $2000 NMI enable,
   * $2002 read-to-clear and PPU I/O latch needed for pre-PPU audio bring-up.
@@ -53,8 +54,8 @@ class AudioObservedSoC extends FamiSoC {
 }
 
 /** ROM and bounded capture rings execute inside Verilator, not via per-cycle IPC. */
-class RomAudioHarness(prgSize: Int, hexFile: String, prgRamSize: Int = 0) extends Module {
-  require(prgSize == 16384 || prgSize == 32768)
+class RomAudioHarness(rom: CartridgeImage, hexDirectory: Path) extends Module {
+  require(rom.mapper == 0)
   val pcmAddress = IO(Input(UInt(12.W)))
   val pcmData = IO(Output(UInt(512.W)))
   val pcmCount = IO(Output(UInt(32.W)))
@@ -79,8 +80,9 @@ class RomAudioHarness(prgSize: Int, hexFile: String, prgRamSize: Int = 0) extend
   controllers.io.bus <> soc.io.controllers
   controllers.io.cpuEnable := soc.io.cpuEnable; controllers.io.putCycle := putCycle
   controllers.io.buttons := VecInit(0.U(8.W), 0.U(8.W))
-  val prg = new NromPrg(soc.io.cartridge, (prgSize == 32768).B, (prgRamSize - 1).max(0).U, prgSize)
-  loadMemoryFromFileInline(prg.rom, hexFile.replace('\\', '/'))
+  val prg = new NromPrg(soc.io.cartridge, (rom.prg.length == 32768).B, (rom.prgRamSize - 1).max(0).U, rom.prg.length)
+  loadMemoryFromFileInline(prg.rom, rom.writePrgHex(hexDirectory))
+  if (rom.prgRamSize > 0) loadMemoryFromFileInline(prg.ram, rom.writeRamHex(hexDirectory))
   soc.io.cartridgeIrq := prg.irq
   val pcm = Mem(4096, UInt(16.W)); val count = RegInit(0.U(32.W))
   when(soc.io.pcmValid) { pcm(count(11, 0)) := soc.io.pcm.asUInt; count := count + 1.U }

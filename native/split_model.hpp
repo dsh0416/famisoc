@@ -1,5 +1,5 @@
 #pragma once
-#include "model.h"
+#include "cartridge.hpp"
 #include "power_on.hpp"
 #include "VSplitCpuConsole.h"
 #ifdef FAMISOC_SOFTWARE_PPU
@@ -21,6 +21,7 @@ struct FamiModel {
     std::unique_ptr<VSplitCpuConsole> cpu;
     std::unique_ptr<SplitPpu> ppu;
     bool capturing = false;
+    bool canRestore = false;
     uint32_t expected = 0;
     unsigned nmiGuard = 0;
     bool foldCpuCycles = true;

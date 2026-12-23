@@ -123,6 +123,12 @@ def power_test(lib, nes):
             raise RuntimeError(f"{lib} soft reset did not decrement SP by three")
 
 
+def native_libraries():
+    for prefix in (APP, SPLIT_APP, REALTIME_APP):
+        name = "famisoc_model" + ("" if prefix == APP else "_split")
+        yield prefix / "bin" / (name + ".dll" if WINDOWS else "lib" + name + ".so")
+
+
 def test():
     OUT.mkdir(parents=True, exist_ok=True)
     for cycle in CYCLES:
@@ -145,9 +151,8 @@ def test():
         elif line.startswith("MIX "):
             _, i, cycle, level = line.split()
             mixes[int(i)][int(cycle)] = int(level)
-    for prefix in (APP, SPLIT_APP, REALTIME_APP):
-        name = "famisoc_model" + ("" if prefix == APP else "_split")
-        lib = prefix / "bin" / (name + ".dll" if WINDOWS else "lib" + name + ".so")
+    for lib in native_libraries():
+        name = lib.parent.parent.name
         for case in product(CYCLES, range(3), range(2)):
             cycle, offset, late = case
             with closing(Console(read_rom(cycle), lib, PowerOn(dot_offset=offset, late_strobe=late))) as m:
@@ -160,7 +165,7 @@ def test():
             interrupt_test(lib, i, interrupts[i], changes)
         for nes in (0, 1):
             power_test(lib, nes)
-        print(f"MATCH {prefix.name}: 18 VBlank reads, 4 DMC/NMI traces, Famicom and NES power/reset")
+        print(f"MATCH {name}: 18 VBlank reads, 4 DMC/NMI traces, Famicom and NES power/reset")
 
 
 if __name__ == "__main__":

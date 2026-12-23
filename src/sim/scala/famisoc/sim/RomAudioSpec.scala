@@ -34,34 +34,60 @@ object AudioTestRom {
 class RomImageSpec extends AnyFlatSpec {
   "NROM loader" should "accept iNES and NES2 fixed-bank images and reject unsupported inputs" in {
     for (banks <- 1 to 2; nes2 <- Seq(false, true)) {
-      val rom = NromImage.parse(AudioTestRom.bytes(banks, nes2))
+      val rom = CartridgeImage.parse(AudioTestRom.bytes(banks, nes2))
       assert(rom.prg.length == banks * 16384 && rom.chr.length == 8192 && !rom.vertical)
     }
     def reject(offset: Int, value: Int): Unit = {
       val image = AudioTestRom.bytes(); image(offset) = value.toByte
-      intercept[IllegalArgumentException](NromImage.parse(image))
+      intercept[IllegalArgumentException](CartridgeImage.parse(image))
     }
     Seq(0 -> 0, 4 -> 0, 5 -> 0, 6 -> 0x10, 6 -> 4, 6 -> 2, 6 -> 8,
       7 -> 9, 7 -> 4, 8 -> 1, 8 -> 16, 9 -> 1, 10 -> 1, 11 -> 1,
       12 -> 1, 12 -> 2, 14 -> 1).foreach { case (i, v) => reject(i, v) }
-    intercept[IllegalArgumentException](NromImage.parse(Array.emptyByteArray))
-    intercept[IllegalArgumentException](NromImage.parse(AudioTestRom.bytes().dropRight(1)))
-    intercept[IllegalArgumentException](NromImage.parse(AudioTestRom.bytes() :+ 0.toByte))
+    intercept[IllegalArgumentException](CartridgeImage.parse(Array.emptyByteArray))
+    intercept[IllegalArgumentException](CartridgeImage.parse(AudioTestRom.bytes().dropRight(1)))
+    intercept[IllegalArgumentException](CartridgeImage.parse(AudioTestRom.bytes() :+ 0.toByte))
     val vertical = AudioTestRom.bytes(); vertical(6) = 1
-    assert(NromImage.parse(vertical).vertical)
+    assert(CartridgeImage.parse(vertical).vertical)
     val legacyRam = AudioTestRom.bytes(nes2 = false); legacyRam(8) = 1
-    assert(NromImage.parse(legacyRam).prgRamSize == 8192)
+    assert(CartridgeImage.parse(legacyRam).prgRamSize == 8192)
     legacyRam(8) = 2
-    intercept[IllegalArgumentException](NromImage.parse(legacyRam))
+    intercept[IllegalArgumentException](CartridgeImage.parse(legacyRam))
     val chrRam = AudioTestRom.bytes().dropRight(8192)
     chrRam(5) = 0
-    intercept[IllegalArgumentException](NromImage.parse(chrRam))
+    intercept[IllegalArgumentException](CartridgeImage.parse(chrRam))
     chrRam(11) = 7
     for (shift <- 5 to 7) {
       chrRam(10) = shift.toByte
-      val rom = NromImage.parse(chrRam)
+      val rom = CartridgeImage.parse(chrRam)
       assert(rom.chrRam && rom.prgRamSize == (64 << shift))
     }
+  }
+  "Banked ROM loader" should "decode mapper geometry, submappers, four-screen wiring and RAM" in {
+    for (mapper <- Seq(1, 2, 3, 4, 7)) {
+      val image = AudioTestRom.bytes(if (mapper == 3) 2 else 4, nes2 = false)
+      image(6) = (mapper << 4).toByte
+      val cart = CartridgeImage.parse(image)
+      assert(cart.mapper == mapper && !cart.busConflicts)
+      assert(cart.prgRamSize == (if (mapper == 1 || mapper == 4) 8192 else 0))
+    }
+    val mmc3 = AudioTestRom.bytes(8)
+    mmc3(6) = 0x4a
+    mmc3(10) = 0x70
+    val cart = CartridgeImage.parse(mmc3)
+    assert(cart.fourScreen && cart.prgRamSize == 8192)
+    mmc3(10) = 0x77
+    intercept[IllegalArgumentException](CartridgeImage.parse(mmc3))
+    val cnrom = AudioTestRom.bytes(2) ++ new Array[Byte](3 * 8192)
+    cnrom(5) = 4
+    cnrom(6) = 0x30
+    cnrom(8) = 0x20
+    assert(CartridgeImage.parse(cnrom).busConflicts)
+    cnrom(8) = 0x30
+    intercept[IllegalArgumentException](CartridgeImage.parse(cnrom))
+    val oddSize = AudioTestRom.bytes(3)
+    oddSize(6) = 0x20
+    intercept[IllegalArgumentException](CartridgeImage.parse(oddSize))
   }
   "PCM WAV" should "round-trip signed samples without requiring an audio device" in {
     val path = Paths.get("generated/audio/pcm-roundtrip.wav")
@@ -93,9 +119,8 @@ class RomAudioSpec extends AnyFlatSpec with ChiselSim {
   }
   "ROM audio path" should "boot both NROM sizes, service NMIs and capture non-silent real APU PCM" in {
     for (banks <- 1 to 2) {
-      val rom = NromImage.parse(AudioTestRom.bytes(banks))
-      val hex = rom.writePrgHex(Paths.get("generated/rom-audio-test"))
-      simulate(new RomAudioHarness(rom.prg.length, hex.toString),
+      val rom = CartridgeImage.parse(AudioTestRom.bytes(banks))
+      simulate(new RomAudioHarness(rom, Paths.get("generated/rom-audio-test")),
         settings = AudioSimulation.settings[RomAudioHarness]) { dut =>
         val result = RomAudioRendering.render(dut, 4800, Paths.get(s"generated/audio/test-nrom$banks.apu.csv"))
         assert(result.samples.length == 4800)
@@ -114,12 +139,30 @@ class RomAudioSpec extends AnyFlatSpec with ChiselSim {
 class FastRomAudioSpec extends AnyFlatSpec with ChiselSim {
   implicit private val fastCompilation: svsim.CommonSettingsModifications = AudioSimulation.optimizeForSpeed
 
+  "Fast ROM audio path" should "execute a UxROM bank switch before a DAC write" in {
+    val bytes = AudioTestRom.bytes(4)
+    bytes(6) = 0x20
+    // Reset in the fixed bank at $C000. Bank two writes the DAC and loops.
+    def put(offset: Int, code: Int*): Unit =
+      code.zipWithIndex.foreach { case (b, i) => bytes(16 + offset + i) = b.toByte }
+    put(0xfffc, 0, 0xc0)
+    put(0xc000, 0xa9, 2, 0x8d, 0, 0x80, 0x4c, 0, 0x80)
+    put(0x8000, 0xa9, 0x25, 0x8d, 0x11, 0x40, 0x4c, 5, 0x80)
+    simulate(new FastRomAudioHarness(CartridgeImage.parse(bytes), Paths.get("generated/rom-audio-fast-test")),
+      settings = AudioSimulation.fastSettings[FastRomAudioHarness]) { dut =>
+      dut.sampleAddress.poke(0); dut.eventAddress.poke(0); dut.frameAddress.poke(0)
+      dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)
+      dut.clock.step(3 * 64)
+      dut.jammed.expect(false); dut.eventCount.expect(1)
+      assert((dut.eventData.peek().litValue & 0xffff) == 0x1125)
+    }
+  }
+
   "Fast ROM audio path" should "preserve CPU/APU execution while compressing idle master clocks" in {
     for (banks <- 1 to 2) {
-      val rom = NromImage.parse(AudioTestRom.bytes(banks))
+      val rom = CartridgeImage.parse(AudioTestRom.bytes(banks))
       val directory = Paths.get("generated/rom-audio-fast-test")
-      val prgHex = rom.writePrgHex(directory); val chrHex = rom.writeChrHex(directory)
-      simulate(new FastRomAudioHarness(rom.prg.length, prgHex.toString, chrHex.toString, rom.vertical),
+      simulate(new FastRomAudioHarness(rom, directory),
         settings = AudioSimulation.fastSettings[FastRomAudioHarness]) { dut =>
         val result = FastRomAudioRendering.render(dut, 4800,
           Paths.get(s"generated/audio/test-fast-nrom$banks.apu.csv"))

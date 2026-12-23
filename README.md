@@ -9,7 +9,7 @@ Chisel 内完成非线性混音、抗混叠重采样和 48 kHz / 16-bit 单声�
 `FamiSoC` 已集成逐周期 2A03 CPU、ALU、OAM/DMC DMA 仲裁、CPU 地址总线、
 2 KiB 同步 RAM/镜像和完整 APU 音频链路；`FamiConsole` 再集成 PPU 寄存器、背景/精灵逐 dot 渲染与原生像素输出。
 CPU 实现见 [CPU 文档](docs/cpu.md)，总线接口见 [总线文档](docs/bus.md)。
-原生模拟器支持 NTSC [Mapper 0](docs/bus.md#卡带接口)，可使用 16/32 KiB PRG-ROM、8 KiB CHR-ROM 或 CHR-RAM、可选 2/4/8 KiB 易失性 PRG-RAM，以及水平或垂直镜像。
+原生模拟器支持 NTSC iNES / NES 2.0 的 [Mapper 0、1、2、3、4、7](docs/bus.md#卡带接口)（NROM、MMC1、UxROM、CNROM、MMC3B、AxROM）。带电池的卡带在 ROM 同目录读写 [`.sav` 存档](docs/simulator-video.md#电池存档)。AX4010 和 MiSTer 仍使用固定启动卡带。
 主时钟 RTL 与原生模拟器共享 CPU/PPU 相位逻辑。默认每个 CPU 周期在第一个 PPU dot
 采样总线请求，在第三个 dot 完成访问。CPU 包含非官方指令，原生模拟器支持两个标准手柄。
 准确性验证范围见 [AccuracyCoin 测试](docs/accuracycoin.md)，不代表所有游戏或实板均已验证。
@@ -71,8 +71,9 @@ Maven 版本范围也可能包含预发布版本：当前库锁解析到 ScalaTe
 | `mise run sim` | 运行全部 RTL 验证 |
 | `mise run audio` | 单独渲染 1 秒 APU WAV 示例 |
 | `mise run audio:device` | 用 SDL3 AudioStream 播放设备测试音 |
-| `mise run sim:rom-audio` | 验证 NROM 启动、严格音频路径及快速 CPU/APU/PPU → PCM/帧链路 |
-| `mise run native:run` / `mise run simulator` | 启动 NROM 实时模拟器，菜单栏加载 ROM、显示帧并播放音频 |
+| `mise run sim:rom-audio` | 验证 NROM 严格音频路径、快速音视频链路及 UxROM 换页 |
+| `mise run native:mappers` | 用合成 ROM 检查五种可换页卡带的映射、RAM、镜像和 IRQ |
+| `mise run native:run` / `mise run simulator` | 启动实时模拟器，菜单栏加载 ROM、显示帧并播放音频 |
 | `mise run bootrom:build` | 构建同仓库维护的 cc65＋汇编 NROM-128 启动固件 |
 | `mise run bootrom:run` | 在项目模拟器中运行 Boot ROM 菜单 |
 | `mise run bootrom:test` | 验证固件镜像、PPU 像素、菜单输入和复位 |
@@ -104,7 +105,7 @@ PCM 使用同步分 bank 系数 ROM 和循环历史 RAM，非线性混音器也�
 按 **R** 重新冷启动，按 **F2** 软复位。默认机型为 NTSC Famicom，软复位时 PPU 继续扫描。
 使用 `mise run simulator -- --rom path/to/game.nes --console nes` 可切换到 NES-001 的复位接线和
 手柄连读行为。CPU/PPU 相位、DMC 计时器及非官方指令掩码见[上电配置](docs/architecture.md#上电配置)。
-使用 `mise run native:run -- --rom path/to/game.nes` 实时运行 NROM。默认后端保留 CPU/APU/DMA 的 RTL，以逐 dot 的 C++ PPU 生成画面。`simulator` 和 `native:realtime:run` 是同一启动任务的别名。见[实时后端与验证](docs/simulator-video.md#nrom-实时后端)。
+使用 `mise run native:run -- --rom path/to/game.nes` 加载卡带。默认后端保留 CPU/APU/DMA 和 Mapper 的 RTL，以逐 dot 的 C++ PPU 生成画面。`simulator` 和 `native:realtime:run` 是同一启动任务的别名。见[实时后端与验证](docs/simulator-video.md#实时后端)。
 使用 `mise run native:rtl:run` 启动整机 RTL。整机回归与基准入口为 `native:test`、`native:reference`、`native:compare`、`native:bench`。详见[原生模拟器](docs/simulator-video.md)。
 可用 `mise run native:split:run -- --rom path/to/game.nes` 试运行双线程 CPU/PPU 分区模型，见[分区原型与差分基准](docs/simulator-video.md#cpuppu-分区实验)。
 
@@ -118,6 +119,7 @@ src/main/scala/famisoc/   Chisel 硬件和 RTL 生成入口
 src/main/scala/famisoc/apu/ 独立 APU 与 PCM 链路
 src/main/scala/famisoc/cpu/ 2A03 CPU、ALU 和 OAM DMA
 src/main/scala/famisoc/bus/ CPU 总线契约、地址译码、RAM 和 open bus
+src/main/scala/famisoc/cart/ 卡带总线、PRG/CHR 换页、镜像与 IRQ
 src/test/scala/famisoc/   Scala elaboration 和滤波表测试
 src/sim/scala/famisoc/sim/ ChiselSim 回归、离线音频与原生模型 RTL 生成
 native/                 Zig/SDL3 桌面与 C ABI 模型适配

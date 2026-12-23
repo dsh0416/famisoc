@@ -1,4 +1,4 @@
-#include "model.h"
+#include "cartridge.hpp"
 #include "power_on.hpp"
 #include "VNativeConsole.h"
 #include "verilated.h"
@@ -10,6 +10,7 @@ struct FamiModel {
     std::unique_ptr<VNativeConsole> top;
     uint32_t expected = 0;
     bool capturing = false;
+    bool canRestore = false;
     FamiModel() {
         context.threads(MODEL_THREADS);
         context.randReset(0);
@@ -40,7 +41,7 @@ int fami_snapshot(FamiModel* m, FamiSnapshot* out) {
         // Keep the existing clock level: eval must never introduce an edge.
         out->cpu_cycles = t.cpuCycles; out->cpu_state = t.cpuState;
         out->ppu_state = t.ppuState; out->pc = t.pc; out->jammed = t.jammed;
-        out->frames = t.frames; out->nmis = t.nmis; out->vertical = t.vertical;
+        out->frames = t.frames; out->nmis = t.nmis; out->vertical = t.mirroring;
         for (uint32_t address = 0; address < 16384; ++address) {
             t.inspectAddress = address; t.eval(); out->vram[address] = t.inspectData;
         }
@@ -53,6 +54,7 @@ void fami_destroy(FamiModel* m) { try { if(m) m->top->final(); delete m; } catch
 static int resetConsole(FamiModel* m, bool soft) {
     if(!m) return -1;
     try {
+        m->canRestore = !soft;
         m->capturing = false; m->expected = 0;
         m->top->buttons1 = 0; m->top->buttons2 = 0;
         auto& t = *m->top;
@@ -90,25 +92,25 @@ int fami_set_buttons(FamiModel* m, uint8_t pad1, uint8_t pad2) {
     m->top->buttons1 = pad1; m->top->buttons2 = pad2;
     return 0;
 }
-int fami_load(FamiModel* m, const uint8_t* prg, uint32_t size, const uint8_t* chr, uint32_t vertical) {
-    return chr ? fami_load_nrom(m, prg, size, chr, vertical, 0) : -1;
+int fami_prg_ram(FamiModel* m, uint8_t* bytes, uint32_t size, uint32_t write) {
+    if (!m) return -1;
+    try {
+        return transferRam(*m->top, bytes, size, write, m->canRestore, [&] { m->tick(); });
+    } catch (...) { return -2; }
 }
-int fami_load_nrom(FamiModel* m, const uint8_t* prg, uint32_t size, const uint8_t* chr,
-                   uint32_t vertical, uint32_t ramSize) {
-    if (!m || !prg || (size != 16384 && size != 32768) || vertical > 1 ||
-        (ramSize && ramSize != 2048 && ramSize != 4096 && ramSize != 8192)) return -1;
+
+int loadCartridge(FamiModel* m, const CartridgeImage& image) {
     try {
         auto& t = *m->top;
         configurePower(t, m->power);
-        t.reset = 1; t.prg32 = size == 32768; t.vertical = vertical;
-        t.prgRamMask = ramSize ? ramSize - 1 : 0;
-        t.chrRam = !chr;
+        image.configure(t);
+        t.reset = 1;
         t.load = 1;
         for(uint32_t bank = 0; bank < 2; ++bank) {
             t.loadChr = bank;
-            const auto count = bank ? 8192u : size;
+            const auto count = bank ? image.chrSize : image.prgSize;
             for(uint32_t i = 0; i < count; ++i) {
-                t.loadAddress = i; t.loadData = bank ? (chr ? chr[i] : 0) : prg[i]; m->tick();
+                t.loadAddress = i; t.loadData = bank ? (image.chr ? image.chr[i] : 0) : image.prg[i]; m->tick();
             }
         }
         return power_on(m);
@@ -118,6 +120,7 @@ int fami_run(FamiModel* m, uint32_t dots, uint16_t* pixels, FamiBatch* out) {
     if(!m || !pixels || !out || dots == 0 || dots > FAMISOC_BATCH_DOTS) return -1;
     try {
         auto& t = *m->top;
+        m->canRestore = false;
         out->dots = out->sample_count = out->event_count = 0;
         out->frame_complete = 0;
         for(uint32_t i = 0; i < dots; ++i) {

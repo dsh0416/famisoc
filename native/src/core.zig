@@ -2,41 +2,81 @@ const std = @import("std");
 test {
     _ = @import("options.zig");
     _ = @import("vram.zig");
+    _ = @import("battery.zig");
 }
 pub const width = 256;
 pub const height = 240;
 pub const pixels = width * height;
 pub const dot_hz: f64 = 48000.0 * 13125.0 / 352.0 * 3.0;
 pub const Rom = struct {
+    pub const max_size = 16 + 512 * 1024 + 256 * 1024;
+
     prg: []const u8,
     prg_ram_size: u32,
     chr: []const u8,
-    vertical: bool,
+    mapper: u8,
+    flags: u8,
+    battery: bool,
     crc: u32,
+
+    // Bank selectors are masked by the installed address lines.
+    fn validateSize(mapper: u8, prg: u8, chr: u8) !void {
+        if (prg == 0 or !std.math.isPowerOfTwo(prg) or (chr != 0 and !std.math.isPowerOfTwo(chr))) return error.UnsupportedSize;
+        const valid = switch (mapper) {
+            0 => prg <= 2 and chr <= 1,
+            1 => prg >= 2 and ((prg <= 16 and chr <= 16) or (prg == 32 and chr == 0)),
+            2 => prg >= 2 and prg <= 32 and chr <= 1,
+            3 => prg <= 2 and chr >= 1 and chr <= 32,
+            4 => prg >= 2 and prg <= 32 and chr <= 32,
+            7 => prg >= 2 and prg <= 16 and chr <= 1,
+            else => return error.UnsupportedMapper,
+        };
+        if (!valid) return error.UnsupportedSize;
+    }
+
     pub fn parse(bytes: []const u8) !Rom {
         if (bytes.len < 16 or !std.mem.eql(u8, bytes[0..4], "NES\x1a")) return error.InvalidHeader;
         const h = bytes[0..16];
         const nes2 = h[7] & 12 == 8;
         if (!nes2 and h[7] & 12 != 0) return error.UnsupportedHeader;
-        if (h[6] >> 4 != 0 or h[7] & 0xf0 != 0 or (nes2 and h[8] != 0)) return error.UnsupportedMapper;
-        if (h[7] & 3 != 0 or h[6] & 14 != 0) return error.UnsupportedBoard;
+        const mapper = (h[6] >> 4) | (h[7] & 0xf0);
+        const submapper = if (nes2) h[8] >> 4 else 0;
+        if (nes2 and h[8] & 15 != 0) return error.UnsupportedMapper;
+        if (submapper != 0 and (submapper > 2 or (mapper != 2 and mapper != 3 and mapper != 7))) return error.UnsupportedMapper;
+        const four_screen = h[6] & 8 != 0;
+        const battery = h[6] & 2 != 0;
+        if (h[7] & 3 != 0 or h[6] & 4 != 0 or (four_screen and mapper != 4)) return error.UnsupportedBoard;
         if ((nes2 and h[12] & 3 != 0) or (!nes2 and h[9] & 1 != 0)) return error.OnlyNtsc;
-        if ((h[4] != 1 and h[4] != 2) or h[5] > 1) return error.UnsupportedSize;
+        try validateSize(mapper, h[4], h[5]);
         // NES 2.0 explicitly declares volatile CHR-RAM (shift 7 = 8 KiB).
         // Legacy iNES infers it from a missing CHR-ROM bank.
         if (nes2 and (h[9] != 0 or h[11] != (if (h[5] == 0) @as(u8, 7) else 0) or h[14] != 0)) return error.UnsupportedSize;
-        const ram: u32 = if (nes2) switch (h[10]) {
-            0 => 0,
-            5...7 => @as(u32, 64) << @intCast(h[10]),
-            else => return error.UnsupportedRam,
+        // Only one physical PRG RAM chip is supported. NES 2.0 describes
+        // volatile and battery-backed RAM in separate nibbles.
+        const ram: u32 = if (nes2) blk: {
+            if (battery != (h[10] >> 4 != 0) or (battery and h[10] & 15 != 0)) return error.UnsupportedRam;
+            const shift = if (battery) h[10] >> 4 else h[10];
+            break :blk switch (shift) {
+                0 => 0,
+                5...7 => @as(u32, 64) << @intCast(shift),
+                else => return error.UnsupportedRam,
+            };
         } else switch (h[8]) {
-            0 => 0,
+            0 => if (battery or mapper == 1 or mapper == 4) 8192 else 0,
             1 => 8192,
             else => return error.UnsupportedRam,
         };
         const size = @as(usize, h[4]) * 16384;
         if (bytes.len != 16 + size + @as(usize, h[5]) * 8192) return error.InvalidLength;
-        return .{ .prg = bytes[16 .. 16 + size], .prg_ram_size = ram, .chr = bytes[16 + size ..], .vertical = h[6] & 1 != 0, .crc = std.hash.Crc32.hash(bytes[16..]) };
+        return .{
+            .prg = bytes[16 .. 16 + size],
+            .prg_ram_size = ram,
+            .chr = bytes[16 + size ..],
+            .mapper = mapper,
+            .flags = (h[6] & 1) | (@as(u8, @intFromBool(four_screen)) << 1) | (@as(u8, @intFromBool(submapper == 2)) << 2),
+            .battery = battery,
+            .crc = std.hash.Crc32.hash(bytes[16..]),
+        };
     }
 };
 pub const Pcm = struct {
@@ -158,10 +198,10 @@ test "strict ROM formats and unsupported headers" {
             const bytes = try fixture(std.testing.allocator, @intCast(banks), vertical);
             defer std.testing.allocator.free(bytes);
             const rom = try Rom.parse(bytes);
-            try std.testing.expectEqual(vertical, rom.vertical);
+            try std.testing.expectEqual(@intFromBool(vertical), rom.flags);
             try std.testing.expectEqual(banks * 16384, rom.prg.len);
             try std.testing.expectError(error.InvalidLength, Rom.parse(bytes[0 .. bytes.len - 1]));
-            bytes[6] |= 0x10;
+            bytes[6] |= 0x50;
             try std.testing.expectError(error.UnsupportedMapper, Rom.parse(bytes));
         }
     }
@@ -179,7 +219,7 @@ test "unsupported cartridge features fail before creating a model" {
     const bytes = try fixture(std.testing.allocator, 1, false);
     defer std.testing.allocator.free(bytes);
     const cases = [_]struct { index: usize, value: u8, err: anyerror }{
-        .{ .index = 6, .value = 2, .err = error.UnsupportedBoard },
+        .{ .index = 6, .value = 2, .err = error.UnsupportedRam },
         .{ .index = 6, .value = 4, .err = error.UnsupportedBoard },
         .{ .index = 6, .value = 8, .err = error.UnsupportedBoard },
         .{ .index = 7, .value = 9, .err = error.UnsupportedBoard },
@@ -228,6 +268,45 @@ test "NROM cartridge RAM and exact CHR payload length" {
     const legacy = try Rom.parse(no_chr);
     try std.testing.expectEqual(8192, legacy.prg_ram_size);
     try std.testing.expectEqual(0, legacy.chr.len);
+}
+test "banked iNES and NES 2.0 boards" {
+    const bytes = try std.testing.allocator.alloc(u8, Rom.max_size);
+    defer std.testing.allocator.free(bytes);
+    @memset(bytes, 0);
+    @memcpy(bytes[0..4], "NES\x1a");
+    for ([_]u8{ 1, 2, 3, 4, 7 }, [_]u8{ 32, 32, 2, 32, 16 }, [_]u8{ 0, 0, 32, 32, 0 }) |mapper, prg, chr| {
+        bytes[4] = prg;
+        bytes[5] = chr;
+        bytes[6] = mapper << 4;
+        bytes[7] = 0;
+        bytes[8] = 0;
+        const image = bytes[0 .. 16 + @as(usize, prg) * 16384 + @as(usize, chr) * 8192];
+        const rom = try Rom.parse(image);
+        try std.testing.expectEqual(mapper, rom.mapper);
+        try std.testing.expectEqual(@as(u32, if (mapper == 1 or mapper == 4) 8192 else 0), rom.prg_ram_size);
+        try std.testing.expectEqual(0, rom.flags);
+        bytes[7] = 8;
+        bytes[11] = if (chr == 0) 7 else 0;
+        if (mapper == 1 or mapper == 4) {
+            bytes[6] |= if (mapper == 4) @as(u8, 10) else 2;
+            bytes[10] = 0x70;
+            const battery = try Rom.parse(image);
+            try std.testing.expect(battery.battery and battery.prg_ram_size == 8192);
+            try std.testing.expectEqual(@as(u8, if (mapper == 4) 2 else 0), battery.flags);
+            bytes[10] = 0x77;
+            try std.testing.expectError(error.UnsupportedRam, Rom.parse(image));
+            bytes[10] = 0;
+        } else {
+            bytes[8] = 0x10;
+            try std.testing.expectEqual(0, (try Rom.parse(image)).flags);
+            bytes[8] = 0x20;
+            try std.testing.expectEqual(4, (try Rom.parse(image)).flags);
+        }
+    }
+    try std.testing.expectError(error.UnsupportedSize, Rom.validateSize(1, 32, 1));
+    try std.testing.expectError(error.UnsupportedSize, Rom.validateSize(2, 0, 0));
+    try std.testing.expectError(error.UnsupportedSize, Rom.validateSize(4, 3, 1));
+    try std.testing.expectError(error.UnsupportedSize, Rom.validateSize(7, 32, 0));
 }
 test "viewport excludes menu and handles small and minimized windows" {
     try std.testing.expectEqual(Viewport{ .x = 194, .y = 142, .w = 512, .h = 480 }, Viewport.fit(900, 732, 32));

@@ -40,6 +40,11 @@ object Generate extends App {
     args = Array("--target-dir", "generated/pcm"),
     firtoolOpts = Array("-disable-all-randomization", "-strip-debug-info")
   )
+  ChiselStage.emitSystemVerilogFile(
+    new cart.MapperCartridge,
+    args = Array("--target-dir", "generated/cartridge"),
+    firtoolOpts = Array("-disable-all-randomization", "-strip-debug-info")
+  )
   // Disabling randomization also removes firtool's default memory-init macro.
   // Explicit ROM initialization must remain enabled, including for FPGA synthesis.
   for (directory <- Seq("generated", "generated/console", "generated/bus-soc", "generated/apu", "generated/pcm")) {

@@ -31,7 +31,7 @@ VBlank 置位的先后关系取决于选定的采样相位。详见[总线时序
 | `--ppu-flags` | `0` | bit 7、5、0 分别设置初始 VBlank、精灵溢出和奇帧，其余位必须为 0 |
 | `--ane-mask`、`--lxa-mask` | 各 `0xEE` | 两条非官方指令的独立掩码，可输入十进制 0–255 或带 `0x` 前缀的十六进制值 |
 
-需要指定初始内存时，C 调用者在 `fami_load` 或 `fami_load_nrom` 前调用
+需要指定初始内存时，C 调用者在 `fami_load_cart` 或兼容接口 `fami_load`、`fami_load_nrom` 前调用
 [`fami_set_power`](../native/model.h)。模型复制配置，下一次加载时写入 2048 字节 CPU RAM、
 256 字节 OAM 和 32 字节调色板。调色板只保留低 6 位。`ppu_flags` 的 bit 7、5、0
 分别选择初始 VBlank、精灵溢出和奇帧。模拟器默认清零这些内存和标志。
@@ -45,7 +45,7 @@ VBlank 置位的先后关系取决于选定的采样相位。详见[总线时序
 
 模拟器的 **R** 重建会话并冷启动，**F2** 在当前会话中软复位。
 软复位保留 CPU 的 A、X、Y，置位中断屏蔽位，栈指针经过三次只读栈访问后减 3。
-两种机型都保留 CPU RAM、OAM、调色板和卡带 RAM。Famicom 模式下 PPU 继续扫描，
+两种机型都保留 CPU RAM、OAM、调色板、卡带 RAM 和 Mapper 寄存器。Famicom 模式下 PPU 继续扫描，
 NES-001 模式下 PPU 也收到复位，重新从 (0,0) 扫描并经历预热窗口。
 
 ## 模块边界
@@ -57,7 +57,9 @@ NES-001 模式下 PPU 也收到复位，重新从 (0,0) 扫描并经历预热窗
 - 板级封装：主时钟、复位同步、存储器、视频和音频输出。
 
 CPU 停顿时 PPU 和 APU 继续推进。`CartridgeBus` 提供 CPU 卡带读写、PPU 地址与访问脉冲、
-CPU/PPU 时钟使能和卡带 IRQ。NROM 解码、易失性 RAM 与复位语义见[总线契约](bus.md#卡带接口)。
+CPU/PPU 时钟使能和卡带 IRQ。独立顶层 `MapperCartridge` 生成到 `generated/cartridge/`。
+`MapperPrg` 负责 PRG 映射、寄存器和 IRQ，输出 CHR 页号和名称表镜像，供 `MapperChr` 或实时后端的 C++ PPU 使用。
+容量、子型号和 RAM 规则见[总线契约](bus.md#卡带接口)。
 
 ## 里程碑
 
@@ -73,8 +75,8 @@ Zig 通过 C ABI 批量推进 Verilator 共享库，负责 ROM 校验、会话�
    已接入 CPU 总线、RAM 镜像和外设预留端口。详见 [APU](apu.md) 与 [总线](bus.md)。
 3. CPU：官方与非官方指令、IRQ/NMI/RESET、逐周期总线和 OAM/DMC DMA 仲裁。
 4. PPU 与 DMC：PPU 寄存器、背景逐 dot 取数/滚动、主/次级 OAM 评估和精灵合成、vblank/NMI、奇数帧和 256×240 像素输出；DMC 播放、DMA、循环和 IRQ 已接入。
-5. 整合：NROM 卡带、RAM、手柄，运行测试 ROM 并与参考逐周期 trace 对照。
-6. FPGA：AX4010 已有完整 CPU/APU 综合工程；后续连接实际视频/音频输出并扩展 mapper。
+5. 原生模拟器已接入 Mapper 0、1、2、3、4、7、双手柄接口和[电池存档](simulator-video.md#电池存档)。
+6. AX4010 和 MiSTer 沿用固定启动卡带，可换页卡带尚未接入板级存储。
 
 仓库不附带游戏 ROM。当前验证包括时钟、总线译码与 APU 集成、APU 定向周期测试、PCM 采样率与频带检查，
 另有 [AccuracyCoin 测试 ROM 回归](accuracycoin.md)。尚未对照真实板卡录音，不代表整机兼容性已经通过。

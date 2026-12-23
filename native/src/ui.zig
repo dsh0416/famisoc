@@ -243,7 +243,42 @@ fn videoSmoke() !void {
     }
     std.debug.print("SDL3 display PASSED: colors, origin, nearest scaling, letterbox, menu, resize, PNG and close/reopen\n", .{});
 }
-pub fn run(options: app.Options, fixture: ?[]const u8) !void {
+fn closeSession(io: std.Io, window: *c.SDL_Window, session: *app.Session) void {
+    defer session.destroy();
+    // The stopped model owns the only copy of the pending RAM. Keep it
+    // alive while retrying, including on window close or a ROM change.
+    while (true) {
+        const recovery = session.flushBattery(io) catch |err| {
+            const path = session.battery.?.path;
+            std.debug.print("Could not save {s} ({s})\n", .{ path, @errorName(err) });
+            var buffer: [33000]u8 = undefined;
+            const message = std.fmt.bufPrintZ(&buffer, "Could not save progress to {s} ({s}).\n\nFix the problem and retry. Discard loses unsaved progress.", .{ path, @errorName(err) }) catch "Could not save progress. Retry or discard unsaved progress?";
+            const buttons = [_]c.SDL_MessageBoxButtonData{
+                .{ .flags = c.SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, .buttonID = 1, .text = "Retry" },
+                .{ .flags = 0, .buttonID = 2, .text = "Discard" },
+            };
+            const box: c.SDL_MessageBoxData = .{
+                .flags = c.SDL_MESSAGEBOX_ERROR,
+                .window = window,
+                .title = "FamiSoC save failed",
+                .message = message.ptr,
+                .numbuttons = buttons.len,
+                .buttons = &buttons,
+            };
+            var choice: c_int = -1;
+            if (!c.SDL_ShowMessageBox(&box, &choice) or choice == 2) return;
+            continue;
+        };
+        if (recovery) |path| {
+            defer alloc.free(path);
+            _ = c.SDL_ShowSimpleMessageBox(c.SDL_MESSAGEBOX_WARNING, "Save changed on disk. Progress saved to", path.ptr, window);
+        }
+        return;
+    }
+}
+
+pub fn run(io: std.Io, initial: app.Options, fixture: ?[]const u8) !void {
+    var options = initial;
     try app.check(c.SDL_InitSubSystem(c.SDL_INIT_VIDEO));
     defer c.SDL_QuitSubSystem(c.SDL_INIT_VIDEO);
     if (options.video_smoke) return videoSmoke();
@@ -261,9 +296,13 @@ pub fn run(options: app.Options, fixture: ?[]const u8) !void {
         c.SDL_QuitSubSystem(c.SDL_INIT_AUDIO);
     };
     var session: ?*app.Session = null;
-    defer if (session) |s| s.destroy();
+    defer if (session) |s| closeSession(io, d.window, s);
     var last_rom: ?[]u8 = null;
     defer if (last_rom) |bytes| alloc.free(bytes);
+    // File chooser and SDL drop paths expire at the next event. Keep the
+    // active path with the image so a restart always restores its own save.
+    var opened_path: ?[:0]u8 = null;
+    defer if (opened_path) |path| alloc.free(path);
     if (fixture) |bytes| last_rom = try alloc.dupe(u8, bytes) else if (options.rom) |path| {
         last_rom = app.readFile(path) catch |err| blk: {
             if (options.exit_when_done or options.benchmark) return err;
@@ -378,10 +417,14 @@ pub fn run(options: app.Options, fixture: ?[]const u8) !void {
                 break :blk if (result == 1) std.mem.span(@as([*:0]const u8, @ptrCast(&path_buffer))) else null;
             };
             if (path) |p| {
+                const owned = try alloc.dupeZ(u8, p);
+                if (opened_path) |previous| alloc.free(previous);
+                opened_path = owned;
+                options.rom = owned;
                 d.resetRates();
                 if (inspector) |view| view.clear();
                 if (session) |s| {
-                    s.destroy();
+                    closeSession(io, d.window, s);
                     session = null;
                 }
                 if (last_rom) |bytes| alloc.free(bytes);
@@ -397,12 +440,12 @@ pub fn run(options: app.Options, fixture: ?[]const u8) !void {
             d.resetRates();
             if (inspector) |view| view.clear();
             if (session) |s| {
-                s.destroy();
+                closeSession(io, d.window, s);
                 session = null;
             }
             status = "STOPPED";
             if (action == .restart) if (last_rom) |bytes| {
-                session = app.Session.create(bytes, options, audio) catch |err| blk: {
+                session = app.Session.create(io, bytes, options, audio) catch |err| blk: {
                     if (options.exit_when_done or options.benchmark) return err;
                     errorDialog(d.window, err);
                     status = "ERROR";

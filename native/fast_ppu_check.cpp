@@ -86,7 +86,8 @@ struct Stimulus {
         ppu.load = step < 0;
         ppu.loadAddress = static_cast<unsigned>(step) & (chrSize - 1);
         ppu.loadData = chrByte;
-        ppu.vertical = step < warmReset;
+        ppu.mirroring = step < warmReset ? 1 : (step / 2137) % 5;
+        ppu.chrBanks = step < warmReset ? 0x0706050403020100ull : 0x0005030104070206ull;
         ppu.inspectAddress = inspect;
         ppu.ppuAddress = 0x2000 | bus.address;
         ppu.ppuWriteData = bus.data;
@@ -99,13 +100,13 @@ struct Stimulus {
 
 constexpr std::array portNames{"inspectData", "ppuReadData", "ppuReadMask", "ppuNmi",
     "dot", "scanline", "ppuState", "pixelValid", "pixelX", "pixelY", "pixel",
-    "frameStart", "frameEnd", "frames", "nmis"};
+    "frameStart", "frameEnd", "frames", "nmis", "ppuA12"};
 
 template<class Ppu>
 std::array<uint64_t, portNames.size()> outputs(const Ppu& p) {
     return {p.inspectData, p.ppuReadData, p.ppuReadMask, p.ppuNmi,
             p.dot, p.scanline, p.ppuState, p.pixelValid, p.pixelX, p.pixelY,
-            p.pixel, p.frameStart, p.frameEnd, p.frames, p.nmis};
+            p.pixel, p.frameStart, p.frameEnd, p.frames, p.nmis, p.ppuA12};
 }
 
 bool match(const VSplitPpuConsole& reference, const FastPpu& candidate, uint32_t seed, int step) {

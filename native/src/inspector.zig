@@ -96,7 +96,15 @@ pub const Inspector = struct {
             ui.text(self.renderer, 16, 36, try std.fmt.bufPrint(&buffer, "P {x:0>2} OP {x:0>2} CYC {d} NMI {d}", .{ @as(u8, @truncate(cpu >> 32)), @as(u8, @truncate(cpu >> 40)), self.snapshot.cpu_cycles, self.snapshot.nmis }));
             const ppu = self.snapshot.ppu_state;
             ui.text(self.renderer, 16, 60, try std.fmt.bufPrint(&buffer, "CTRL {x:0>2} MASK {x:0>2} STATUS {x:0>2} V {x:0>4}", .{ @as(u8, @truncate(ppu >> 33)), @as(u8, @truncate(ppu >> 41)), @as(u8, @truncate(ppu >> 49)), (ppu >> 18) & 0x7fff }));
-            ui.text(self.renderer, 16, 84, try std.fmt.bufPrint(&buffer, "LINE {d} DOT {d} {s}", .{ ppu & 511, (ppu >> 9) & 511, if (self.snapshot.vertical != 0) "VERTICAL" else "HORIZONTAL" }));
+            const mirror: []const u8 = switch (self.snapshot.vertical) {
+                0 => "HORIZONTAL",
+                1 => "VERTICAL",
+                2 => "ONE SCREEN LOW",
+                3 => "ONE SCREEN HIGH",
+                4 => "FOUR SCREEN",
+                else => "UNKNOWN",
+            };
+            ui.text(self.renderer, 16, 84, try std.fmt.bufPrint(&buffer, "LINE {d} DOT {d} {s}", .{ ppu & 511, (ppu >> 9) & 511, mirror }));
             for (0..32) |i| {
                 const rgba = core.rgba(self.snapshot.vram[0x3f00 + i]);
                 ui.rect(self.renderer, 16 + @as(i32, @intCast(i)) * 16, 110, 15, 18, ((rgba & 255) << 16) | (rgba & 0xff00) | ((rgba >> 16) & 255));

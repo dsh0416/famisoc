@@ -22,7 +22,8 @@ mise tasks deps update
 | `native:build:base` | `native:prepare` 与 `native:rtl` → `native:model` → `native:app` |
 | `native:build` | 整机 RTL → `native:pgo`（训练或命中缓存） |
 | `native:test` | 原生构建和独立 `native:smoke` → Zig/模型回归 |
-| `native:run`（别名 `simulator`、`native:realtime:run`） | `native:realtime:pgo` → 启动 NROM 实时模拟器，透传 CLI 参数 |
+| `native:mappers` | `native:app`、`native:split:model` 和 `native:realtime:model` → 三个后端使用合成 ROM 检查 [Mapper 1、2、3、4、7](bus.md#卡带接口) |
+| `native:run`（别名 `simulator`、`native:realtime:run`） | `native:realtime:pgo` → 启动实时模拟器，透传 CLI 参数 |
 | `native:rtl:run` | `native:build` → 启动整机 RTL 模拟器 |
 | `native:compare` | 原生构建和 `native:reference` → 差分比较 |
 | `native:bench` | `native:build` → 整机 RTL 基准测试 |

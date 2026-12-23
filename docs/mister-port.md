@@ -21,11 +21,11 @@ PPU 的 `pixel.valid` 只在可见像素且该 dot 有效时拉高。直接把�
 
 建议用 OSD 文件项 `F1,NES,Load cartridge;`。HPS（板上的 ARM）读取文件，FPGA 在 `hps_io.clk_sys` 域接收 `ioctl_download/index/wr/addr/dout`。选 8 位传输，写端无法接收下一字节时用 `ioctl_wait` 背压。首版可把接收器和卡带写端放在同一时钟域。这样无需给 Boot ROM 增加 SD 驱动或 FAT 文件系统。[HPS I/O 文档](https://mister-devel.github.io/MkDocs_MiSTer/developer/hps_io/) · [OSD 配置语法](https://mister-devel.github.io/MkDocs_MiSTer/developer/conf_str/)
 
-1. 校验 16 字节 iNES 或 NES 2.0 头，首版板级加载器计划只接收 NTSC、mapper/submapper 0、16 或 32 KiB PRG ROM、8 KiB CHR ROM、水平或垂直镜像。trainer、电池、四屏、CHR RAM 及显式卡带 RAM 等格式超出板级首版范围。[原生模拟器](bus.md#卡带接口)已支持 CHR RAM 和显式易失 PRG RAM。
+1. 校验 16 字节 iNES 或 NES 2.0 头，首版板级加载器计划只接收 NTSC、mapper/submapper 0、16 或 32 KiB PRG ROM、8 KiB CHR ROM、水平或垂直镜像。trainer、电池、四屏、CHR RAM 及显式卡带 RAM 等格式超出板级首版范围。[原生模拟器](bus.md#卡带接口)支持的 Mapper 1、2、3、4、7 尚未接入 MiSTer 板级存储。
 2. 收到选定文件的下载开始信号后使当前卡带失效并复位游戏核。边收边写片内 RAM；下载结束且字节数完全匹配、最后一次写入已完成时才提交镜像、释放复位。截断、超长或不支持的文件回到可重选的空闲画面。游戏软复位保留已提交的卡带。
 3. PRG、CHR、CIRAM 分开，以支持 CPU 和 PPU 并行访问。16 KiB PRG 映射到 `$8000` 和 `$C000` 两处，32 KiB PRG 线性映射。CHR 在游戏运行时写保护。2 KiB CIRAM 的 A10 在垂直镜像时取 PPU A10，水平镜像时取 A11。
 
-合计最多 **42 KiB** 的逻辑存储（32 + 8 + 2）。目标器件 `5CSEBA6U23I7` 有 553 块 M10K，首版优先用片内存储，外置 SDRAM 扩展板可以留到大容量卡带。实际占块还取决于端口宽度、OAM、音频表和框架，需以整个工程的 Fitter 报告为准。[项目现有校验规则](../src/sim/scala/famisoc/sim/NromImage.scala) · [运行时映射参考](../src/sim/scala/famisoc/sim/NativeConsole.scala) · [模板目标器件](https://github.com/MiSTer-devel/Template_MiSTer/blob/master/sys/sys.tcl) · [Altera 片内存储资源表](https://docs.altera.com/r/docs/683375/current/cyclone-v-device-handbook-volume-1-device-interfaces-and-integration/embedded-memory-capacity-in-cyclone-v-devices)
+合计最多 **42 KiB** 的逻辑存储（32 + 8 + 2）。目标器件 `5CSEBA6U23I7` 有 553 块 M10K，首版优先用片内存储，外置 SDRAM 扩展板可以留到大容量卡带。实际占块还取决于端口宽度、OAM、音频表和框架，需以整个工程的 Fitter 报告为准。[项目现有校验规则](../src/sim/scala/famisoc/sim/CartridgeImage.scala) · [运行时映射参考](../src/sim/scala/famisoc/sim/NativeConsole.scala) · [模板目标器件](https://github.com/MiSTer-devel/Template_MiSTer/blob/master/sys/sys.tcl) · [Altera 片内存储资源表](https://docs.altera.com/r/docs/683375/current/cyclone-v-device-handbook-volume-1-device-interfaces-and-integration/embedded-memory-capacity-in-cyclone-v-devices)
 
 **卡带读时序是首要风险。** CPU 的卡带 `read` 在访问完成时才出现，PPU 的 `$2007` 还可能覆盖当前渲染地址。沿用现有板级桥的连续寻址和下降沿预读，让数据在下一个上升沿可用。21.477 MHz 时名义半周期约 23.3 ns，要让 TimeQuest 检查相关路径，并用仿真覆盖复位向量、DMC/OAM DMA 和 `$2007` 地址冲突。[板级内存桥及其时序说明](../fpga/common/famisoc_boot_memory.sv)
 
@@ -43,6 +43,6 @@ PPU 的 `pixel.valid` 只在可见像素且该 dot 有效时拉高。直接把�
 
 ## 扩展到更多游戏
 
-在 NROM 稳定后，可先加 CHR RAM 和 UxROM/CNROM 的 bank 切换。外部卡带存储应按 CPU 取指、DMA、PPU 取数与刷新同时发生时的最坏延迟设计。现有端口没有任意等待的 ready 握手，AX4010 的 256 字视频 burst 单是数据传输就约 5 µs，无法直接用于取指或逐 dot 取数。官方 NES 核心把 PPU/装载、CPU、存档分到不同 SDRAM 通道，可借鉴其调度。MMC3 还需要实现 PPU A12 边沿滤波和 IRQ 计数器，并接入现有的 `cartridgeIrq` 输入。电池存档另需 HPS 读写持久化文件。[现有总线与资源分析](fpga-resource-audit-2026-09-27.md) · [FamiSoC IRQ 接线](../src/main/scala/famisoc/FamiSoC.scala) · [官方 NES 核心的 SDRAM 接线](https://github.com/MiSTer-devel/NES_MiSTer/blob/master/NES.sv#L897-L929)
+在 NROM 稳定后，可先加 CHR RAM 和 UxROM/CNROM 的 bank 切换。外部卡带存储应按 CPU 取指、DMA、PPU 取数与刷新同时发生时的最坏延迟设计。现有端口没有任意等待的 ready 握手，AX4010 的 256 字视频 burst 单是数据传输就约 5 µs，无法直接用于取指或逐 dot 取数。官方 NES 核心把 PPU/装载、CPU、存档分到不同 SDRAM 通道，可借鉴其调度。[共用 Mapper RTL](../src/main/scala/famisoc/cart/Mapper.scala) 已实现 MMC3B 的 A12 滤波和 IRQ 计数器，板级仍需连接 PPU 地址、时钟使能和 `cartridgeIrq`，并验证存储时序。电池存档另需 HPS 读写持久化文件。[现有总线与资源分析](fpga-resource-audit-2026-09-27.md) · [FamiSoC IRQ 接线](../src/main/scala/famisoc/FamiSoC.scala) · [官方 NES 核心的 SDRAM 接线](https://github.com/MiSTer-devel/NES_MiSTer/blob/master/NES.sv#L897-L929)
 
 仓库自身使用 MIT。引入模板时记录上游版本、保留实际采用文件的许可与版权声明，发布 RBF 时一并准备对应源码和构建说明。官方模板仓库列 GPL-2.0，NES 核心仓库列 GPL-3.0。本方案只将后者作为接口参考。[FamiSoC 许可证](../LICENSE) · [模板许可证](https://github.com/MiSTer-devel/Template_MiSTer/blob/master/LICENSE) · [NES 核心许可证](https://github.com/MiSTer-devel/NES_MiSTer/blob/master/COPYING)

@@ -241,7 +241,14 @@ class PpuCore(inspector: Boolean = false, preload: Boolean = false) extends Modu
   val cadenceAddress = Mux(spriteFetch,
     Mux(spritePhase >= 4.U, spritePatternAddress, nameAddress),
     Mux(dot >= 337.U, nameAddress, renderAddress))
-  val addressBus = Mux(cadence, cadenceAddress, cpuMemoryAddress)
+  // Dot 0 drives the aborted background pattern fetch, not v (whose
+  // fine-Y bit would spuriously clock MMC3). After a skipped dot 340
+  // it instead finishes the previous line's dummy nametable fetch.
+  // Pre-render follows VBlank, so no fetch is in flight at its dot 0.
+  val spriteCounterStart = RegInit(0.U(2.W))
+  val idleAddress = Mux(spriteCounterStart(0), nameAddress, patternAddress)
+  val addressBus = Mux(cadence, cadenceAddress,
+    Mux(rendering && scanline < 240.U && dot === 0.U, idleAddress, cpuMemoryAddress))
   val ale = (cadence && dot(0)) || dataReadPipeline(0)
   val memoryRead = (cadence && !dot(0)) || dataReadPipeline(2)
   val octalLatch = RegInit(0.U(8.W))
@@ -560,7 +567,6 @@ class PpuCore(inspector: Boolean = false, preload: Boolean = false) extends Modu
   // The dot-339 decoder reaches the sprite counter latch after two dots.
   // Skipping dot 340 on an odd pre-render line leaves the first pixel at X=0
   // before counting starts; the remaining seven pixels use the normal X.
-  val spriteCounterStart = RegInit(0.U(2.W))
   when(io.enable) {
     spriteCounterStart := Cat(spriteCounterStart(0), rendering && renderingLine && dot === 339.U)
   }

@@ -43,6 +43,14 @@ API int fami_load(FamiModel*, const uint8_t* prg, uint32_t prg_size, const uint8
  * zero, 2048, 4096 or 8192 bytes. Only a new load clears cartridge RAM. */
 API int fami_load_nrom(FamiModel*, const uint8_t* prg, uint32_t prg_size, const uint8_t* chr,
                        uint32_t vertical, uint32_t prg_ram_size);
+/* Mapper 0/1/2/3/4/7. Flags: bit 0 vertical, bit 1 four-screen, bit 2
+ * wired-AND bus conflicts. chr=NULL and chr_size=0 select 8 KiB CHR-RAM.
+ * Snapshots return current mirroring in vertical (0 H, 1 V, 2/3 single, 4 four). */
+API int fami_load_cart(FamiModel*, const uint8_t* prg, uint32_t prg_size, const uint8_t* chr,
+                       uint32_t chr_size, uint32_t mapper, uint32_t flags, uint32_t prg_ram_size);
+/* Write restores the entire PRG-RAM immediately after loading, before run/reset.
+ * Reads are side-effect-free and bypass mapper enable and protection bits. */
+API int fami_prg_ram(FamiModel*, uint8_t* bytes, uint32_t size, uint32_t write);
 /* Configuration is copied, then sampled at the next ROM load. PPU flags:
  * bit 7 VBlank, bit 5 overflow, bit 0 odd frame. dot_offset is 0..2. */
 typedef struct {

@@ -54,19 +54,17 @@ object LegacySimulatorBenchmark extends ChiselSim with PeekPokeAPI {
     require(seconds.isFinite && seconds >= 0 && seconds <= 120, "Seconds must be 0 (continuous) or in (0,120]")
     val warmup = 2.0
     var sampleLimit = math.round((seconds + warmup) * 48000)
-    val rom = NromImage.read(Paths.get(args(0)))
+    val rom = CartridgeImage.read(Paths.get(args(0)))
     val output = Paths.get(args(4)).toAbsolutePath
     val directory = output.getParent
     Files.createDirectories(directory)
     val hexDirectory = Paths.get("generated/rom-live")
-    val prgHex = rom.writePrgHex(hexDirectory); val chrHex = rom.writeChrHex(hexDirectory)
-    println(f"NROM: PRG=${rom.prg.length}, CHR=${rom.chr.length}, CRC32=${rom.crc32}%08X")
+    println(f"Mapper ${rom.mapper}: PRG=${rom.prg.length}, CHR=${rom.chr.length}, CRC32=${rom.crc32}%08X")
     val modelThreads = sys.env.getOrElse("FAMISOC_VERILATOR_THREADS", "1")
     val profile = sys.env.get("FAMISOC_PROFILE").contains("1")
     println(s"Building live Verilator model; threads=$modelThreads")
 
-    simulate(new FastRomAudioHarness(rom.prg.length, prgHex.toString, chrHex.toString, rom.vertical,
-      frameDumpDirectory = Some(directory.toString), prgRamSize = rom.prgRamSize, chrRam = rom.chrRam),
+    simulate(new FastRomAudioHarness(rom, hexDirectory, frameDumpDirectory = Some(directory.toString)),
       settings = AudioSimulation.fastSettings[FastRomAudioHarness]) { dut =>
       dut.sampleAddress.poke(0); dut.eventAddress.poke(0); dut.frameAddress.poke(0)
       dut.reset.poke(true); dut.clock.step(2); dut.reset.poke(false)

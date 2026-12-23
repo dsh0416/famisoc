@@ -1,8 +1,8 @@
 # ROM 音频仿真
 
-`RomAudio` 用现有 Chisel CPU、DMA、RAM、APU 和 PCM RTL 执行 NROM 游戏，
-通过 Verilator 批量采样，再用 LWJGL 3 / OpenAL 播放 48 kHz 单声道 16-bit PCM。
-这不是另外编写的 CPU 软件模拟器。第一版**先渲染、后播放**，不承诺实时速度；
+`FastRomAudio` 接入完整 PPU 和 [Mapper 0、1、2、3、4、7](bus.md#卡带接口)。严格主时钟工具 `RomAudio` 仅执行 NROM。
+两者使用 Chisel CPU、DMA、RAM、APU 和 PCM RTL，通过 Verilator 批量采样，再用 LWJGL 3 / OpenAL 播放 48 kHz 单声道 16-bit PCM。
+离线工具**先渲染、后播放**，不承诺实时速度。
 PCM 不做变速或丢样，播放增益为 0.5。没有图形窗口、键盘或手柄操作。
 
 交互窗口现已迁移至 Zig + SDL3，见 [原生 simulator](simulator-video.md)。本文仅描述保留的离线工具。
@@ -21,7 +21,13 @@ sbt "Sim/runMain famisoc.sim.RomAudio --self-test"
 
 它播放半秒合成测试音，**不是 ROM 或 APU 的声音**。
 
-在 WSL 仓库目录渲染并播放自己的 ROM（路径可加双引号）：
+在 WSL 仓库目录渲染自己的 ROM。需要换页或完整 PPU 时用快速路径，去掉 `--no-play` 可在渲染后播放。
+
+```sh
+mise exec -- sbt 'Sim/runMain famisoc.sim.FastRomAudio "build/roms/game.nes" --seconds 10 --out generated/audio/game.wav --no-play'
+```
+
+以下命令使用严格主时钟路径渲染并播放 NROM。
 
 ```sh
 mise exec -- sbt 'Sim/runMain famisoc.sim.RomAudio "build/roms/donkey-kong-japan.nes" --seconds 10 --out generated/audio/donkey-kong-title.wav'
@@ -45,9 +51,8 @@ WSLg 音频需可用的 PulseAudio 服务；无声卡的 CI 使用 `--no-play`�
 
 ## 当前边界
 
-- 支持 iNES/NES 2.0 NTSC [Mapper 0](bus.md#卡带接口)、16/32 KiB PRG-ROM、可选 2/4/8 KiB 易失 PRG-RAM。
-  不支持 trainer、存档、电池、四屏、其他 mapper/子 mapper 或 PAL。
-- `FastRomAudio` 将 8 KiB CHR-ROM 或 CHR-RAM 和 2 KiB CIRAM 接入 `PpuCore`，输出背景与精灵合成帧。
+- [CartridgeImage](../src/sim/scala/famisoc/sim/CartridgeImage.scala) 按[原生加载规则](bus.md#卡带接口)解析 NTSC iNES / NES 2.0。即使 ROM 声明了电池，离线工具也从全零 PRG-RAM 开始，不读写 `.sav`。
+- `FastRomAudio` 把 `MapperPrg`、`MapperChr` 接入 CPU 总线和 `PpuCore`，支持 CHR 换页、动态镜像、四屏和 MMC3B IRQ。
 - 严格主时钟音频回归中的 `AudioPpuStub` **只在仿真中**提供 341×262 的帧计数、VBlank、PPUCTRL.7、
   PPUSTATUS 读清除和简化的 I/O latch。没有 VRAM/OAM、PPUDATA 读缓存、sprite-zero-hit、
   奇数帧跳点、寄存器竞态或真实画面，不能证明完整游戏兼容性。
@@ -71,6 +76,7 @@ mise run sim:rom-audio
 
 测试涵盖 ROM 格式和拒绝条件、WAV 有符号样本往返、VBlank/NMI 行为，以及原创测试 ROM
 在 NROM-128/256 下从 reset vector 启动、响应 NMI、写真实 APU、产生非静音且不削波 PCM。
+快速路径另用 UxROM 测试程序从固定页切换 PRG 页，再检查新页中的 DAC 写入。
 采样环形缓冲区每批读取检查溢出和最终样本数；这些测试由 `mise run sim` 自动纳入 CI，
 不需要《大金刚》ROM，也不打开声音设备。
 

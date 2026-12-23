@@ -92,11 +92,11 @@ object RomAudio extends ChiselSim {
     val input = Paths.get(args(0)).toAbsolutePath.normalize()
     val trace = Paths.get(output.toString + ".apu.csv")
     require(input != output.toAbsolutePath.normalize() && input != trace.toAbsolutePath.normalize(), "Output must not overwrite ROM")
-    val rom = NromImage.read(input)
-    val hex = rom.writePrgHex(Paths.get("generated/rom-audio"))
+    val rom = CartridgeImage.read(input)
+    require(rom.mapper == 0, "RomAudio only supports NROM with its PPU stub. Use FastRomAudio for banked cartridges.")
     println(f"NROM: PRG=${rom.prg.length}, CHR=${rom.chr.length}, CRC32=${rom.crc32}%08X")
     println("Audio-only diagnostic: PPU VBlank/NMI stub, no rendering or buttons. Pre-rendering before playback; not real-time emulation.")
-    simulate(new RomAudioHarness(rom.prg.length, hex.toString, rom.prgRamSize),
+    simulate(new RomAudioHarness(rom, Paths.get("generated/rom-audio")),
       settings = AudioSimulation.fastSettings[RomAudioHarness]) { dut =>
       val result = RomAudioRendering.render(dut, sampleCount, trace)
       PcmWave.write(output, result.samples)

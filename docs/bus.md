@@ -64,9 +64,9 @@ DMA 期间 CPU 状态冻结，公共时钟、PPU enable 和 APU enable 不停顿
 | `$4016` | 手柄端口 | 手柄 strobe 端口 |
 | `$4017` | 手柄端口 | APU frame counter |
 | `$4018–$401F` | open bus | 暂无设备副作用 |
-| `$4020–$5FFF` | 卡带扩展区，NROM 返回 open bus | NROM 忽略 |
-| `$6000–$7FFF` | 可选 PRG-RAM，未配置时 open bus | 可选 PRG-RAM |
-| `$8000–$FFFF` | NROM 的 16/32 KiB PRG-ROM | Mapper 端口，NROM 忽略 |
+| `$4020–$5FFF` | 当前支持的卡带均返回 open bus | 忽略 |
+| `$6000–$7FFF` | 可选 PRG-RAM，缺失或禁用时 open bus | 仅在启用且未写保护时写入 |
+| `$8000–$FFFF` | 当前映射的 PRG-ROM | Mapper 寄存器，NROM 忽略 |
 
 RAM 为 2048 字节，地址只使用低 11 位，因此有四份镜像。独立 `CpuRam` 使用
 Chisel `SyncReadMem`，一个同步读端口和一个同步写端口，便于综合为 FPGA Block RAM。
@@ -95,23 +95,42 @@ DMC 取数可延长 OAM DMA。内部 APU/手柄译码保留 CPU 被暂停时的�
 PPU 物理地址总线、两个时钟使能和高有效的 `cartridgeIrq` 组合在一起。
 Mapper 使用 `Flipped(new CartridgeBus)`。CPU 的 `read/write` 完成脉冲覆盖 `$4020–$FFFF`，
 卡带端口的 `readStart/writeStart` 当前固定为低。
-PPU 的 14 位地址在镜像之前提供。顶层 `irq` 和 CPU 的 IRQ 输入取 APU、卡带 IRQ 的逻辑或。
-NROM 将 IRQ 拉低。当前没有实现换页、卡带对低地址访问的读写监听或 PRG-ROM 总线冲突。
+PPU 的 14 位地址在镜像之前提供。当前仅 MMC3B 驱动卡带 IRQ。
+顶层 `irq` 输出 APU 与卡带 IRQ 当前电平的逻辑或。
+[CPU 轮询](../src/main/scala/famisoc/FamiSoC.scala)使用上一 φ2 采样的卡带 IRQ 与当前 APU IRQ 的逻辑或。DMA 期间仍采样卡带引脚。
 
-整机 RTL 和分区 RTL 共用 `NromPrg`、`NromChr`。PRG-ROM 为 16 KiB 时，
-`$C000–$FFFF` 镜像 `$8000–$BFFF`。PRG-RAM 掩码为 0 表示未接入，
-`$07FF/$0FFF/$1FFF` 分别表示 2/4/8 KiB，按大小镜像填满 `$6000–$7FFF`。
-PPU 的 `$0000–$1FFF` 对应 8 KiB CHR-ROM 或可写 CHR-RAM。
-水平镜像使用 PPU A11 选择 1 KiB 名称表，垂直镜像使用 A10。调色板仍由 PPU 管理。
-复位键保留卡带 RAM 和 CIRAM。原生后端重新加载镜像时清零易失 RAM。
-AX4010 和 MiSTer 的固定启动卡带继续使用板级只读映射。
+### Mapper 与容量
 
-加载器按照 [NES 2.0](https://www.nesdev.org/wiki/NES_2.0) 字节 10 的低半字节
-`0/5/6/7` 选择无 PRG-RAM 或 2/4/8 KiB 易失 PRG-RAM。
-没有 CHR-ROM 时，字节 11 必须为 7。旧 iNES 缺少 CHR-ROM 时默认配 8 KiB CHR-RAM。
-为保留现有 [NROM](https://www.nesdev.org/wiki/NROM) 的 open bus 行为，
-iNES 字节 8 为 0 时不配 PRG-RAM，为 1 时配 8 KiB。
-两种格式都拒绝电池、非易失 RAM、trainer、四屏、其他 mapper 和超出范围的容量。
+原生模拟器三个后端和离线 `FastRomAudio` 共用 [MapperPrg](../src/main/scala/famisoc/cart/Mapper.scala) 的换页和镜像逻辑。
+表中容量和页大小单位均为 KiB，ROM 容量必须是 2 的幂。CHR-ROM 与 CHR-RAM 二选一。
+
+| Mapper | PRG-ROM | CHR-ROM | CHR-RAM | 换页与名称表镜像 |
+| --- | ---: | ---: | ---: | --- |
+| 0 NROM | 16 / 32 | 8 | 8 | PRG 固定，16 KiB 时上下半区镜像，水平或垂直 |
+| 1 MMC1 | 32–256，SUROM 可用 512 | 8–128 | 8 | PRG 16 / 32，CHR 4 / 8，水平、垂直或单屏 |
+| 2 UxROM | 32–512 | 8 | 8 | `$8000` 切换 16，`$C000` 固定末页，水平或垂直 |
+| 3 CNROM | 16 / 32 | 8–256 | — | PRG 固定，CHR 切换 8，水平或垂直 |
+| 4 MMC3B | 32–512 | 8–256 | 8 | PRG 8，CHR 2×2 + 4×1，动态水平/垂直或固定四屏 |
+| 7 AxROM | 32–256 | 8 | 8 | D0–D2 切换 32，D4 选择单屏页 0 或 1 |
+
+- MMC1 从最低位开始串行写入 D0，第五次写提交。连续 CPU 写周期只接收第一次的 D0，D7 复位始终有效。
+  使用 CHR-RAM 时，CHR A16 在 SNROM 上可禁用 PRG-RAM，在 512 KiB SUROM 上选择包含固定页在内的 256 KiB PRG 区。512 KiB 只接受 CHR-RAM。
+- MMC3B 的 `$8000/$8001` 选择和写入页寄存器，可交换 `$8000` 与 `$C000` 窗口、互换 CHR 两个 4 KiB 半区。`$A000` 选择镜像，四屏接线优先。`$A001` 控制 PRG-RAM 使能和写保护。
+  PPU A12 保持低电平经过至少三个 M2 下降沿后，下一个 A12 上升沿驱动 IRQ 计数器，即使没有读写脉冲也会采样。`$C000/$C001` 设置锁存值和请求重装，`$E000` 禁用并应答 IRQ，`$E001` 启用 IRQ。未实现 MMC6。
+
+### ROM 头与 RAM
+
+[原生加载器](../native/src/core.zig)和[离线加载器](../src/sim/scala/famisoc/sim/CartridgeImage.scala)接收 NTSC iNES 和 [NES 2.0](https://www.nesdev.org/wiki/NES_2.0)。
+文件长度必须等于 16 字节头加上声明的 PRG-ROM、CHR-ROM。拒绝 trainer、VS/PlayChoice、扩展容量、附加 ROM 和非易失 CHR-RAM。
+
+- Mapper 2、3、7 接受子型号 0、1、2。iNES、子型号 0 和 1 默认无总线冲突。子型号 2 将 CPU 写入值与旧映射下同地址的 PRG-ROM 字节按位与后锁存。其余 Mapper 仅接受子型号 0。
+- iNES 缺少 CHR-ROM 时使用 8 KiB CHR-RAM。字节 8 为 1 时配 8 KiB PRG-RAM，为 0 时仅 MMC1、MMC3B 或带电池标志的卡带默认配 8 KiB，其余不配。
+- NES 2.0 字节 11 在使用 CHR-RAM 时必须为 7，有 CHR-ROM 时为 0。字节 10 低半字节指定易失 PRG-RAM，高半字节指定电池 PRG-RAM。`0/5/6/7` 对应无、2/4/8 KiB，两者不能同时非零，电池标志须与高半字节一致。
+
+PRG-RAM 按容量镜像填满 `$6000–$7FFF`。PPU 的 `$0000–$1FFF` 由八个 1 KiB CHR 页组成。
+水平镜像用 A11 选择名称表，垂直用 A10，四屏用 A11 和 A10。软复位保留 Mapper 寄存器、卡带 RAM 和 CIRAM。
+冷启动清零易失 RAM，原生前端按需恢复[电池存档](simulator-video.md#电池存档)。
+AX4010 和 MiSTer 仍使用固定启动卡带，未接入上述可配置 Mapper。
 
 ## 双手柄串行时钟
 
@@ -152,6 +171,14 @@ APU 在接受读取后按 get/put 相位处理 IRQ 清除，
 集成测试还验证无请求期间 Triangle 继续推进、关闭时 DAC 保持，以及每个 PCM 样本的
 主时钟期限与混音值。完整音频回归继续经过共享的 `ApuAudio`。
 
+`mise run native:mappers` 用[合成测试 ROM](../scripts/mapper_test.py)检查 Mapper 1、2、3、4、7 的换页、镜像、总线冲突、PRG-RAM 和渲染期间的 MMC3B IRQ，同时通过原生前端验证两种 ROM 头的存档回读和基准模式隔离。
+如已下载 [Blargg 的 mmc3_test_2](https://github.com/christopherpow/nes-test-roms/tree/95d8f621ae55cee0d09b91519a8989ae0e64753b/mmc3_test_2)，可指定 `rom_singles` 目录加跑第 1–5 项。
+
+```sh
+mise run native:mappers -- --mmc3-tests path/to/mmc3_test_2/rom_singles
+```
+
+换页与时序参考 NESdev 的 [MMC1](https://www.nesdev.org/wiki/INES_Mapper_001)、[MMC3](https://www.nesdev.org/wiki/MMC3)、[子型号](https://www.nesdev.org/wiki/Submapper)、[PPU 取数](https://www.nesdev.org/wiki/PPU_rendering)和 [CPU 中断采样](https://www.nesdev.org/wiki/CPU_interrupts)。
 译码与总线行为参考 [NESdev CPU memory map](https://www.nesdev.org/wiki/CPU_memory_map)、
 [APU status](https://www.nesdev.org/wiki/APU_Status) 和
 [Open bus behavior](https://www.nesdev.org/wiki/Open_bus_behavior)。

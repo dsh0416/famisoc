@@ -19,6 +19,8 @@ native-video-smoke.png
 famisoc.png
 *.vcd
 *.fst
+*.sav
+*.sav.recovery-*
 
 # Quartus generated databases and programming outputs
 fpga/**/db/

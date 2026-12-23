@@ -1,6 +1,7 @@
 # 原生 Simulator
 
-`mise run native:run` 默认启动 NROM 实时后端，使用 Zig + SDL3 前端，由 Verilator 运行 CPU/APU/DMA 的 RTL，由 C++ PPU 逐 dot 生成画面。`mise run simulator` 和 `mise run native:realtime:run` 启动同一后端。整机 RTL 可用 `mise run native:rtl:run` 启动。
+`mise run native:run` 默认启动实时后端，使用 Zig + SDL3 前端，由 Verilator 运行 CPU/APU/DMA 和 Mapper 的 RTL，由 C++ PPU 逐 dot 生成画面。`mise run simulator` 和 `mise run native:realtime:run` 启动同一后端。整机 RTL 可用 `mise run native:rtl:run` 启动。
+三个后端均支持 NTSC iNES 和 NES 2.0 的 [Mapper 0、1、2、3、4、7](bus.md#卡带接口)。
 Windows 从 RTL 生成、C++ 模型编译到窗口与音频播放全部原生运行，不依赖 WSL 或后台 JVM。
 Scala/ChiselSim 硬件回归及离线 `RomAudio` 工具保留；它们的依赖与原生桌面运行时分开。
 
@@ -63,11 +64,28 @@ Linux 构建产物使用本地依赖安装前缀的 rpath；移动整个构建�
 同一端口连读时，Famicom 模式每次都移位，NES-001 模式保持同一位直到撤销读使能。
 机型、CPU/PPU 相位和 DMC 初值见[上电配置](architecture.md#上电配置)。
 
+## 电池存档
+
+带电池标志的 ROM 在加载时读取同目录的原始 PRG-RAM 文件。`game.nes` 和 `game.NES` 都使用 `game.sav`，其他文件名直接追加 `.sav`。
+没有存档时从全零开始，存档长度与卡带声明的 RAM 容量不一致时拒绝加载。
+
+正常停止、换卡、重启或退出时，仅当 RAM 内容改变才写回。前端先写临时文件并同步，提交前如发现原存档已被删除或修改，或已有同名新文件，会将本次进度另存为 `game.sav.recovery-<随机后缀>` 并提示路径，保留磁盘上的版本。
+桌面端写入失败时可以选择重试或放弃本次未保存的进度。
+**F2** 软复位保留卡带状态。强制结束进程可能丢失本次进度。
+普通 `--headless` 运行结束也会保存。`--benchmark`（含 `--desktop`）和 [Scala 离线工具](rom-audio.md)均不读写 `.sav`。
+
 ## 数据路径
 
 整机 RTL 模型 `NativeConsole` 保留快速 harness 的每 PPU dot 一个时钟、每三个 dot 一个 CPU/APU 周期以及仿真异步 RAM 语义。
-ROM 大小与镜像方式为运行时配置，PRG/CHR 通过复位期间的初始化端口写入。
+Mapper、容量和初始镜像方式由加载器配置，PRG/CHR 通过冷复位期间的初始化端口写入。
 严格主时钟和 FPGA FIR 回归仍走原有 harness。
+
+[C ABI](../native/model.h) 的 `fami_load_cart(model, prg, prg_size, chr, chr_size, mapper, flags, prg_ram_size)` 使用字节数。
+`chr = NULL` 且 `chr_size = 0` 表示 8 KiB CHR-RAM。`flags` 的 bit 0、1、2 分别选择垂直镜像、四屏和按位与总线冲突。`prg_ram_size` 为 0、2048、4096 或 8192。
+`fami_load` 和 `fami_load_nrom` 保留原有 NROM 接口。
+
+`fami_prg_ram(model, bytes, size, write)` 一次传输全部 PRG-RAM，`size` 须与配置一致。`write = 0` 读取原始内容，不推进时钟，不受 Mapper 禁用或写保护影响。
+`write = 1` 仅能在加载后、首次 `fami_run` 或 `fami_reset` 前恢复存档。`FamiSnapshot.vertical` 表示当前镜像，`0/1` 为水平/垂直，`2/3` 为单屏页 0/1，`4` 为四屏。
 
 Zig 工作线程通过同一 C ABI 调用所选后端，每次最多推进 4096 dots，并在完整帧结束处返回。
 模型输出原始 9-bit 调色板/emphasis 像素与 box-filter sum/count；Zig 完成调色板转换、90 Hz DC blocker 和 16-bit PCM 量化。
@@ -82,6 +100,7 @@ C++ 捕获与旧 RTL 写文件模块相同的上升沿前信号。动态库边�
 
 ```text
 mise run native:test
+mise run native:mappers
 mise run video:device
 mise run audio:device
 mise run native:reference
@@ -125,7 +144,7 @@ mise run native:bench:existing -- --desktop
 报告包括工具/CPU/ROM CRC、模拟时间、墙钟时间、实时倍率、模型/PCM/帧处理时间、帧耗时分位数及音频欠载。
 构建与 ROM 初始化时间单独报告，不计入稳定模拟吞吐；桌面基准包含节流和音频背压。
 旧文件流工作线程只作为 `LegacySimulatorBenchmark` 性能参考保留，已经不再连接桌面入口。
-2026-09-08 的整机 RTL 基线低于 1×。后续 NROM 游戏的结果见[实时后端](#nrom-实时后端)。
+2026-09-08 的整机 RTL 基线低于 1×。后续 NROM 游戏的结果见[实时后端](#实时后端)。
 本机三次实测、旧路径对照及待人工验收项见 [2026-09-08 基准报告](native-benchmark-2026-09-08.md)。
 模型内部热点、编译选项 A/B 和 VRAM 快照成本见 [2026-09-09 profiling 报告](native-profile-2026-09-09.md)，其中包含复现命令与原始数值。
 CPU 解码、PPU 表示、编译参数与 PGO 的分阶段结果见 [实现和对照验证](native-optimization-2026-09-09.md)。
@@ -142,7 +161,8 @@ CPU 需要 PPU 读值时，两侧先追到同一 dot，再取上升沿前的返�
 vblank 期间，`$2000` 写和 `$2002` 读开始可能改变 NMI，双方共同推进敏感相位及随后的两级延迟。可见区和第 240 条扫描线的 vblank 与延迟位均为零，此处按原始 dot 回放这些事件。
 第 241 和 261 条扫描线逐 dot 协同执行，覆盖 vblank 转换和奇数帧跳点。
 批次在最后一个可见像素处截止，返回调用方时两边已经对齐，因此输入、部分帧、停机和调试快照继续沿用现有 C ABI。
-这些同步边界适用于当前 NROM 接线。加入能观察 PPU 取数并触发 CPU IRQ 的 mapper 时，需要扩展跨模型事件。
+CPU 一侧把八个 1 KiB CHR 页号和当前名称表镜像传给 PPU，换页事件按原始 dot 重放。
+MMC3B 根据 PPU A12 计数并触发 IRQ。配备 CHR-RAM 的 MMC1 也会用 A12 选择 PRG 区域或控制 RAM 使能。两种分区后端遇到这些卡带时逐 dot 回传 A12，停用跨分区并行分块和 CPU 周期折叠。
 
 用 `mise run native:split:run -- --rom path/to/game.nes` 可在原有 SDL 窗口里尝试分区后端。
 该启动任务默认使用两个工作线程，设置环境变量 `FAMISOC_SPLIT_WORKERS=1` 可切换为单线程。
@@ -182,7 +202,7 @@ mise exec -- python scripts/native-split-compare.py --benchmark --warmup 0.25 --
 11%–12% 等待已发出的 PPU 块，约 5% 自行处理尾块或短块，约 1.3% 用于两侧必须在同一 dot 交换信号的计算。
 PPU 工作线程的计算与这些主线程时间重叠。表中的吞吐来自单独的无插桩构建。
 
-## NROM 实时后端
+## 实时后端
 
 ```sh
 mise run native:run -- --rom path/to/game.nes
@@ -190,9 +210,7 @@ mise run native:run -- --rom path/to/game.nes
 
 这个入口默认使用两个工作线程和本机训练的 PGO。CPU、APU、OAM/DMC DMA 运行分区 RTL，PPU 使用与 `SplitPpuConsole` 相同端口的 C++ 实现。PPU 每个 dot 推进一次，包含背景和精灵取数、OAM 评估、寄存器副作用、vblank 和 NMI。每个像素和每个 48 kHz PCM 样本都通过原有桌面前端输出。修改 Chisel PPU 时应运行下方的端口差分。
 
-三个后端都支持 [NROM](bus.md#卡带接口) 的 16/32 KiB PRG-ROM、可选 2/4/8 KiB 易失 PRG-RAM、8 KiB CHR-ROM 或 CHR-RAM 和水平/垂直镜像。C ABI 的 `fami_load_nrom` 用空 CHR 指针选择 CHR-RAM，最后一个参数为 PRG-RAM 字节数。原 `fami_load` 保留仅加载 PRG-ROM 和 CHR-ROM 的行为。
-
-两种分区后端共享 CPU 优化。CPU 相位为零、NMI 已稳定、当前周期不访问 PPU，且本批还剩至少三个 dot 时，CPU、APU 和 DMA 在一次 RTL 上升沿完成一个 CPU 周期。遇到 PPU MMIO、NMI 等同步边界时，执行器回到逐 dot 推进。采样保留原有的非线性混音表和 CPU 周期。对于已验证的 Verilator 单上升沿模型，Release 构建直接调用生成的时序更新函数，仅在输入变化时重新计算组合逻辑。完整 RTL 的 PPU 还有一条总线空闲时的专用路径。生成代码签名发生变化会自动使用 Verilator 的 `eval()`。
+两种分区后端共享 CPU 优化。在[允许分块](#cpuppu-分区实验)的区间内，CPU 相位为零、NMI 已稳定、当前周期不访问 PPU，且本批还剩至少三个 dot 时，CPU、APU 和 DMA 在一次 RTL 上升沿完成一个 CPU 周期。遇到 PPU MMIO、NMI 等同步边界时，执行器回到逐 dot 推进。采样保留原有的非线性混音表和 CPU 周期。对于已验证的 Verilator 单上升沿模型，Release 构建直接调用生成的时序更新函数，仅在输入变化时重新计算组合逻辑。完整 RTL 的 PPU 还有一条总线空闲时的专用路径。生成代码签名发生变化会自动使用 Verilator 的 `eval()`。
 
 需要 CPU 和 PPU 分属两个 Verilator 模型时，用 `mise run native:split:run:pgo -- --rom path/to/game.nes`，该分区 RTL 的 PGO 缓存位于 `build/native/<platform>/split-pgo/`。两种分区后端均可将 `FAMISOC_SPLIT_WORKERS` 设为 `1` 做单线程差分，将 `FAMISOC_SPLIT_CPU_FOLD` 设为 `0` 检查 CPU 的逐 dot 时序。手动配置 CMake 时可以设置 `SIMULATOR_DIRECT_CLOCK=OFF` 使用常规时钟求值。
 

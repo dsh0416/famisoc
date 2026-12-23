@@ -20,15 +20,19 @@ inline void bindRunContext(VerilatedContext& context) {
 }
 
 struct PpuBus {
+    uint64_t chrBanks;
+    uint8_t mirroring;
     uint16_t address;
     uint8_t data, readStart, writeStart, read, write;
 
     PpuBus() = default;
     explicit PpuBus(const VSplitCpuConsole& c)
-        : address(c.ppuAddress), data(c.ppuWriteData), readStart(c.ppuReadStart),
+        : chrBanks(c.chrBanks), mirroring(c.mirroring), address(c.ppuAddress), data(c.ppuWriteData), readStart(c.ppuReadStart),
           writeStart(c.ppuWriteStart), read(c.ppuRead), write(c.ppuWrite) {}
 
     void drive(SplitPpu& p) const {
+        p.chrBanks = chrBanks;
+        p.mirroring = mirroring;
         p.ppuAddress = address;
         p.ppuWriteData = data;
         p.ppuReadStart = readStart;
@@ -99,7 +103,8 @@ void coupledDot(FamiModel& m, uint16_t* pixels, FamiBatch& out) {
     bindRunContext(m.ppuContext);
     splitclock::prepareReply(p);
     const bool replyChanged = c.ppuReadData != p.ppuReadData || c.ppuReadMask != p.ppuReadMask ||
-                              bool(c.ppuNmi) != bool(p.ppuNmi);
+                              bool(c.ppuNmi) != bool(p.ppuNmi) || bool(c.ppuA12) != bool(p.ppuA12);
+    c.ppuA12 = p.ppuA12;
     c.ppuReadData = p.ppuReadData;
     c.ppuReadMask = p.ppuReadMask;
     c.ppuNmi = p.ppuNmi;
@@ -115,7 +120,7 @@ void coupledDot(FamiModel& m, uint16_t* pixels, FamiBatch& out) {
 }
 
 // A block is committed by the CPU before the PPU can consume it. Only dots
-// with bus strobes need a payload. Never coalesce two OAM DMA writes.
+// with bus strobes or mapping changes need a payload. Never coalesce two OAM DMA writes.
 constexpr unsigned blockSize = 256;
 struct BusEvent { unsigned offset; PpuBus bus; };
 struct Block {
@@ -146,6 +151,9 @@ void renderBlock(FamiModel& m, const Block& block, uint16_t* pixels, FamiBatch& 
 // within a block; the next two dots flush the PPU's NMI delay register.
 unsigned independentDots(const FamiModel& m) {
     const unsigned line = m.ppu->scanline, dot = m.ppu->dot;
+    // MMC3 IRQ and MMC1 SNROM/SUROM address selection depend on PPU
+    // address pins, even on dots with no CPU register strobes.
+    if (m.cpu->config_mapper == 4 || (m.cpu->config_mapper == 1 && m.cpu->config_chrRam)) return 0;
     if (m.nmiGuard || line == 241 || line == 261) return 0;
     if (line < 239 || (line == 239 && dot <= 256))
         return (239 - line) * 341 + 257 - dot;
@@ -226,7 +234,12 @@ void advanceIndependent(FamiModel& m, unsigned limit, uint16_t* pixels, FamiBatc
                 splitclock::lower(c, inputsChanged);
                 const PpuBus bus(c);
                 if (c.jammed || m.cpuContext.gotFinish() || bus.read || bus.canChangeNmi(vblankLine)) break;
-                if (bus.readStart || bus.writeStart || bus.write)
+                // A bank write at M2 takes effect on the following dot. Keep
+                // each block self-contained when the PPU worker trails the CPU.
+                const bool remap = c.config_mapper && (!block.events ||
+                    block.bus[block.events - 1].bus.chrBanks != bus.chrBanks ||
+                    block.bus[block.events - 1].bus.mirroring != bus.mirroring);
+                if (remap || bus.readStart || bus.writeStart || bus.write)
                     block.bus[block.events++] = {block.dots, bus};
                 captureCpu(c, out);
                 const bool folded = c.folded;
@@ -262,6 +275,7 @@ void advanceIndependent(FamiModel& m, unsigned limit, uint16_t* pixels, FamiBatc
 int fami_run(FamiModel* m, uint32_t dots, uint16_t* pixels, FamiBatch* out) {
     if (!m || !pixels || !out || !dots || dots > FAMISOC_BATCH_DOTS) return -1;
     try {
+        m->canRestore = false;
         if (m->workers == 2 && !m->worker) m->worker = std::make_shared<SplitWorker>(*m);
         bindSplitContext(m->cpuContext);
         splitclock::lower(*m->cpu, true); // Includes input changes since the last host call.

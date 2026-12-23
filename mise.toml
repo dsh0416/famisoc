@@ -74,7 +74,7 @@ description = "Render the APU demo using Scala/ChiselSim"
 run = "sbt \"Sim/runMain famisoc.sim.AudioRender\""
 
 [tasks."sim:rom-audio"]
-description = "Verify the NROM loader, audio-only PPU stub and ROM-to-PCM path (no game ROM/device needed)"
+description = "Verify cartridge loading, audio-only PPU stub and ROM-to-PCM path (no game ROM/device needed)"
 run = "sbt \"Sim/testOnly famisoc.sim.RomImageSpec famisoc.sim.RomAudioSpec famisoc.sim.FastRomAudioSpec\""
 
 [tasks."sim:video"]
@@ -147,7 +147,7 @@ run = "python scripts/native_pgo.py --software-ppu"
 
 [tasks."native:run"]
 alias = ["simulator", "native:realtime:run"]
-description = "Open the real-time NROM simulator with the native PPU"
+description = "Open the real-time NES simulator with the native PPU"
 depends = ["native:realtime:pgo"]
 run = "python scripts/native.py realtime-pgo-run"
 
@@ -188,6 +188,11 @@ run = 'sbt "Sim/runMain famisoc.sim.NativeReference"'
 description = "Build and compare pixels, PCM and CPU/APU/NMI state"
 depends = ["native:build", "native:reference"]
 run = "python scripts/native.py compare"
+
+[tasks."native:mappers"]
+description = "Boot mapper programs on all three native backends and check banking, IRQ and save RAM"
+depends = ["native:app", "native:split:model", "native:realtime:model"]
+run = "python scripts/mapper_test.py"
 
 [tasks."native:timing"]
 description = "Compare master-clock and native VBlank reads, startup and reset behavior"

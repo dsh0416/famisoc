@@ -5,7 +5,7 @@
 
 class VerilatedContext;
 
-// NROM software implementation of the SplitPpuConsole port contract. Both the
+// Software implementation of the SplitPpuConsole port contract. Both the
 // pixel path and CPU-visible side effects advance one dot on each rising edge.
 class FastPpu {
 public:
@@ -15,10 +15,13 @@ public:
     void advanceDot();
     void final() {}
 
-    bool clock{}, reset{}, load{}, vertical{}, chrRam{};
+    bool clock{}, reset{}, load{}, chrRam{}, ppuA12{};
+    uint8_t mirroring{};
+    uint64_t chrBanks{};
     bool softReset{}, loadOam{}, loadPalette{};
     uint8_t powerFlags{};
-    uint16_t loadAddress{}, inspectAddress{}, ppuAddress{};
+    uint32_t loadAddress{};
+    uint16_t inspectAddress{}, ppuAddress{};
     uint8_t loadData{}, inspectData{}, ppuWriteData{};
     bool ppuReadStart{}, ppuWriteStart{}, ppuRead{}, ppuWrite{};
     uint8_t ppuReadData{}, ppuReadMask{};
@@ -55,8 +58,8 @@ private:
         std::array<Sprite, 8> sprites{};
     };
     Registers r{};
-    std::array<uint8_t, 8192> chr{};
-    std::array<uint8_t, 2048> ciram{};
+    std::array<uint8_t, 256 * 1024> chr{};
+    std::array<uint8_t, 4096> ciram{};
     std::array<uint8_t, 256> oam{};
     std::array<uint8_t, 32> palette{};
 
@@ -64,7 +67,10 @@ private:
     void tick();
     void updateRaster();
     void updateReadPorts();
+    void updateBus();
     uint8_t readMemory(uint16_t address) const;
+    uint16_t fetchAddress() const;
+    unsigned patternIndex(uint16_t address) const;
     unsigned nametableIndex(uint16_t address) const;
     uint8_t status() const;
     uint8_t readRegister() const;

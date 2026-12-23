@@ -64,6 +64,7 @@ void holdReset(FamiModel& m) {
     m.cpu->ppuReadData = 0;
     m.cpu->ppuReadMask = 0;
     m.cpu->ppuNmi = 0;
+    m.cpu->ppuA12 = 0;
     m.ppu->ppuAddress = 0x2000;
     m.ppu->ppuWriteData = 0;
     m.ppu->ppuReadStart = 0;
@@ -105,6 +106,7 @@ static int resetConsole(FamiModel* m, bool soft) {
         m->cpu->power_softReset = soft;
         m->ppu->softReset = soft;
         m->ppu->reset = !soft || m->cpu->power_nesMode;
+        m->canRestore = !soft;
         m->capturing = false;
         m->expected = 0;
         m->nmiGuard = 0;
@@ -112,11 +114,6 @@ static int resetConsole(FamiModel* m, bool soft) {
         m->cpu->load = m->ppu->load = 0;
         bindSplitContext(m->cpuContext);
         if (!soft) preloadRam(*m->cpu, m->power, [&] { resetTick(m->cpuContext, *m->cpu); });
-        resetTick(m->cpuContext, *m->cpu);
-        resetTick(m->cpuContext, *m->cpu);
-        m->cpu->power_softReset = 0;
-        m->cpu->reset = m->cpu->clock = 0;
-        m->cpu->eval();
         bindSplitContext(m->ppuContext);
         if (!soft) {
             preloadPpu(m->power, [&](bool palette, unsigned index, uint8_t value) {
@@ -128,8 +125,24 @@ static int resetConsole(FamiModel* m, bool soft) {
             });
             m->ppu->loadOam = m->ppu->loadPalette = 0;
         }
-        resetTick(m->ppuContext, *m->ppu);
-        resetTick(m->ppuContext, *m->ppu);
+        // Famicom keeps rendering through RESET. Apply the latest bank
+        // selection and feed both live A12 samples to the powered mapper.
+        m->ppu->mirroring = m->cpu->mirroring;
+        m->ppu->chrBanks = m->cpu->chrBanks;
+        m->ppu->clock = 0;
+        m->ppu->eval();
+        for (unsigned dot = 0; dot < 2; ++dot) {
+            m->cpu->ppuA12 = m->ppu->ppuA12;
+            bindSplitContext(m->cpuContext);
+            resetTick(m->cpuContext, *m->cpu);
+            bindSplitContext(m->ppuContext);
+            resetTick(m->ppuContext, *m->ppu);
+        }
+        bindSplitContext(m->cpuContext);
+        m->cpu->power_softReset = 0;
+        m->cpu->reset = m->cpu->clock = 0;
+        m->cpu->eval();
+        bindSplitContext(m->ppuContext);
         m->ppu->softReset = 0;
         m->ppu->reset = m->ppu->clock = 0;
         m->ppu->eval();
@@ -146,39 +159,40 @@ int fami_set_power(FamiModel* m, const FamiPowerOn* power) {
 static int power_on(FamiModel* m) { return resetConsole(m, false); }
 int fami_reset(FamiModel* m) { return resetConsole(m, true); }
 
-int fami_load(FamiModel* m, const uint8_t* prg, uint32_t size, const uint8_t* chr, uint32_t vertical) {
-    return chr ? fami_load_nrom(m, prg, size, chr, vertical, 0) : -1;
+int fami_prg_ram(FamiModel* m, uint8_t* bytes, uint32_t size, uint32_t write) {
+    if (!m) return -1;
+    try {
+        bindSplitContext(m->cpuContext);
+        return transferRam(*m->cpu, bytes, size, write, m->canRestore,
+                           [&] { resetTick(m->cpuContext, *m->cpu); });
+    } catch (...) { return -2; }
 }
 
-int fami_load_nrom(FamiModel* m, const uint8_t* prg, uint32_t size, const uint8_t* chr,
-                   uint32_t vertical, uint32_t ramSize) {
-    if (!m || !prg || (size != 16384 && size != 32768) || vertical > 1 ||
-        (ramSize && ramSize != 2048 && ramSize != 4096 && ramSize != 8192)) return -1;
+int loadCartridge(FamiModel* m, const CartridgeImage& image) {
     try {
         holdReset(*m);
         configurePower(*m->cpu, m->power);
+        image.configure(*m->cpu);
         m->ppu->powerFlags = m->power.ppu_flags;
-        m->cpu->prg32 = size == 32768;
-        m->cpu->prgRamMask = ramSize ? ramSize - 1 : 0;
-        m->ppu->chrRam = !chr;
-        m->ppu->vertical = vertical;
+        m->ppu->chrRam = !image.chr;
+        const auto size = image.prgSize;
         // Preserve the reference model's reset edge count, including clocks
         // used for loading the other domain's memory.
         bindSplitContext(m->cpuContext);
-        for (uint32_t i = 0; i < size + 8192; ++i) {
+        for (uint32_t i = 0; i < size + image.chrSize; ++i) {
             m->cpu->load = i < size;
             if (m->cpu->load) {
                 m->cpu->loadAddress = i;
-                m->cpu->loadData = prg[i];
+                m->cpu->loadData = image.prg[i];
             }
             resetTick(m->cpuContext, *m->cpu);
         }
         bindSplitContext(m->ppuContext);
-        for (uint32_t i = 0; i < size + 8192; ++i) {
+        for (uint32_t i = 0; i < size + image.chrSize; ++i) {
             m->ppu->load = i >= size;
             if (m->ppu->load) {
                 m->ppu->loadAddress = i - size;
-                m->ppu->loadData = chr ? chr[i - size] : 0;
+                m->ppu->loadData = image.chr ? image.chr[i - size] : 0;
             }
             resetTick(m->ppuContext, *m->ppu);
         }
@@ -217,6 +231,8 @@ int fami_snapshot(FamiModel* m, FamiSnapshot* out) {
         // Status for inspection includes the current $2002 bus phase. Bring
         // combinational inputs up to date without changing either clock.
         bindSplitContext(m->ppuContext);
+        ppu.chrBanks = cpu.chrBanks;
+        ppu.mirroring = cpu.mirroring;
         ppu.ppuAddress = cpu.ppuAddress;
         ppu.ppuWriteData = cpu.ppuWriteData;
         ppu.ppuReadStart = cpu.ppuReadStart;
@@ -231,7 +247,7 @@ int fami_snapshot(FamiModel* m, FamiSnapshot* out) {
         out->ppu_state = ppu.ppuState;
         out->frames = ppu.frames;
         out->nmis = ppu.nmis;
-        out->vertical = ppu.vertical;
+        out->vertical = ppu.mirroring;
         for (uint32_t address = 0; address < sizeof(out->vram); ++address) {
             ppu.inspectAddress = address;
             ppu.eval();

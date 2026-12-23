@@ -5,6 +5,13 @@ import famisoc.apu._
 import famisoc.bus._
 import famisoc.cpu._
 
+/** The CPU polls the preceding phi2 sample of the external IRQ pin.
+  * Sample even during DMA. The internal APU already supplies a synchronous IRQ.
+  */
+object CartridgeIrq {
+  def sample(pin: Bool, cpuEnable: Bool): Bool = chisel3.util.RegEnable(pin, false.B, cpuEnable)
+}
+
 /** Externally-driven subsystem retained for focused bus/APU tests and trace playback. */
 class BusSoC extends Module {
   val io = IO(new Bundle {
@@ -67,7 +74,8 @@ class FamiSoC extends Module {
   dma.io.oamStart := bus.io.oamDmaWrite; dma.io.oamPage := bus.io.oamDmaPage
 
   val irq = audio.io.irq || io.cartridgeIrq
-  cpu.io.irq := irq; cpu.io.nmi := io.nmi
+  cpu.io.irq := audio.io.irq || CartridgeIrq.sample(io.cartridgeIrq, timing.io.cpuEnable)
+  cpu.io.nmi := io.nmi
   bus.io.apu <> audio.io.bus
   bus.io.ppu <> io.ppu; bus.io.controllers <> io.controllers; bus.io.cartridge <> io.cartridge
   audio.io.cpuEnable := timing.io.apuEnable

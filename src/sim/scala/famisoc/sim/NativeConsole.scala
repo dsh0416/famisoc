@@ -3,21 +3,40 @@ package famisoc.sim
 import chisel3._
 import chisel3.util._
 import famisoc.apu.{ApuCore, NonlinearMixer}
-import famisoc.cart.Nrom
+import famisoc.cart.{MapperChr, MapperConfig, MapperPrg}
 import famisoc.cpu.{Cpu6502, CpuDma}
 import famisoc.ppu.PpuCore
 
+/** Shared native loading and save port. Mapper registers see cartridge
+  * power, not the console reset button. No game clock is spent on restores. */
+abstract class NativeCartTop extends Module {
+  val config = IO(Input(new MapperConfig))
+  val power = IO(Input(new famisoc.PowerOn))
+  val load = IO(Input(Bool()))
+  val loadAddress = IO(Input(UInt(19.W)))
+  val loadData = IO(Input(UInt(8.W)))
+  val saveWrite = IO(Input(Bool()))
+  val saveData = IO(Output(UInt(8.W)))
+  val mirroring = IO(Output(UInt(3.W)))
+
+  def connectPrg(bus: famisoc.bus.DevicePort, a12: Bool, cpuEnable: Bool, loading: Bool): MapperPrg = {
+    val prg = withReset(reset.asBool && !power.softReset) {
+      new MapperPrg(bus, config, a12, cpuEnable, !(reset.asBool && power.resetPpu))
+    }
+    mirroring := prg.mirroring
+    saveData := prg.ram(loadAddress(12, 0))
+    when(reset.asBool && !power.softReset) {
+      when(loading) { prg.load(loadAddress, loadData) }
+      when(saveWrite) { prg.ram(loadAddress(12, 0)) := loadData }
+    }
+    prg
+  }
+}
+
 /** Native interactive model. ROM initialization is performed while reset is held.
   * No debug capture RAM or filesystem operations are included in this top. */
-class NativeConsole extends Module {
-  val load = IO(Input(Bool()))
+class NativeConsole extends NativeCartTop {
   val loadChr = IO(Input(Bool()))
-  val loadAddress = IO(Input(UInt(15.W)))
-  val loadData = IO(Input(UInt(8.W)))
-  val prg32 = IO(Input(Bool()))
-  val prgRamMask = IO(Input(UInt(13.W)))
-  val chrRam = IO(Input(Bool()))
-  val vertical = IO(Input(Bool()))
   val buttons1 = IO(Input(UInt(8.W)))
   val buttons2 = IO(Input(UInt(8.W)))
   val pixelValid = IO(Output(Bool()))
@@ -43,7 +62,6 @@ class NativeConsole extends Module {
   val apuAddress = IO(Output(UInt(16.W)))
   val apuData = IO(Output(UInt(8.W)))
   // One simulation clock is one PPU dot; CPU/APU advance every third dot.
-  val power = IO(Input(new famisoc.PowerOn))
   val (first, prepare, cpuEnable) = famisoc.CpuPhase(true.B, reset.asBool, power.dotOffset, power.lateStrobe)
   val cpu = Module(new Cpu6502(configurable = true)); val dma = Module(new CpuDma); val bus = Module(new FastCpuBus(inspector = true, dmaDecoder = true))
   bus.io.inspectAddress.get := inspectCpuAddress
@@ -66,8 +84,8 @@ class NativeConsole extends Module {
   dma.io.dmc <> apu.io.dma
   dma.io.cpuEnable := cpuEnable; dma.io.putCycle := cycleOdd
   dma.io.oamStart := bus.io.oamDmaWrite; dma.io.oamPage := bus.io.oamDmaPage
-  val cart = Module(new Nrom(inspector = true))
-  cpu.io.irq := apu.io.irq || cart.bus.cartridgeIrq; cpu.io.nmi := ppu.io.nmi
+  val prg = connectPrg(bus.io.cartridge, ppu.io.memory.address(12), cpuEnable, load && !loadChr)
+  cpu.io.irq := apu.io.irq || famisoc.CartridgeIrq.sample(prg.irq, cpuEnable); cpu.io.nmi := ppu.io.nmi
   bus.io.apu <> apu.io.bus; apu.io.cpuEnable := cpuEnable
   ppu.io.cpu <> bus.io.ppu; ppu.io.enable := !resetPpu
 
@@ -76,18 +94,11 @@ class NativeConsole extends Module {
   controllers.io.bus <> bus.io.controllers
   controllers.io.cpuEnable := cpuEnable; controllers.io.putCycle := cycleOdd
   controllers.io.buttons := VecInit(buttons1, buttons2)
-  cart.bus.cartridge <> bus.io.cartridge
-  cart.bus.ppuMemory <> ppu.io.memory
-  cart.bus.cpuEnable := cpuEnable
-  cart.bus.ppuEnable := ppu.io.enable
-  cart.prg32 := prg32; cart.prgRamMask := prgRamMask
-  cart.vertical := vertical; cart.chrRam := chrRam
-  cart.load := load; cart.loadChr := loadChr
-  cart.loadAddress := loadAddress; cart.loadData := loadData
-  cart.inspectAddress.get := inspectAddress
+  val chr = new MapperChr(ppu.io.memory, config.chrRam && !reset.asBool, prg.chrBanks, prg.mirroring)
+  when(load && loadChr && reset.asBool) { chr.load(loadAddress, loadData) }
   // Read-only asynchronous inspection: no CPU/PPU bus transactions or clocks.
   ppu.io.inspectAddress.get := Mux(inspectAddress(1, 0) === 0.U, Cat(0.U(1.W), inspectAddress(3, 0)), inspectAddress(4, 0))
-  inspectData := Mux(inspectAddress < "h3f00".U, cart.inspectData.get, ppu.io.inspectData.get)
+  inspectData := Mux(inspectAddress < "h3f00".U, chr.read(inspectAddress), ppu.io.inspectData.get)
   ppuState := Cat(ppu.io.debug.status, ppu.io.debug.mask, ppu.io.debug.control,
     ppu.io.debug.vramAddress, ppu.io.debug.dot, ppu.io.debug.scanline)
   pixelValid := ppu.io.pixel.valid && !reset.asBool
